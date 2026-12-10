@@ -393,7 +393,7 @@ MIT
 
 ------------------------------------------------------------------------
 
-**Maintainer:** [Yiming Shen](https://yimings.com.cn) · ORCID
+**Author:** [Yiming Shen](https://yimings.com.cn) · ORCID
 [0009-0004-6282-3755](https://orcid.org/0009-0004-6282-3755) · Project
 page:
 [yimings.com.cn/portfolio/2024-r-package-eegwhiten/](https://yimings.com.cn/portfolio/2024-r-package-eegwhiten/)
