@@ -161,7 +161,7 @@ print(tuned)
 #>  method n_comp var_threshold lambda cov_estimator mean_score  sd_score
 #>     PCA      8            NA    0.1     empirical -0.8503463 0.1056367
 #>     PCA     12            NA    0.1     empirical -1.1336164 0.2216557
-#>     PCA      8            NA   auto     empirical -1.4786255 0.9405486
+#>     PCA      8            NA   auto     empirical -1.3008962 0.6462855
 #>     PCA     NA            NA   auto     empirical -1.6602069 0.3187931
 #>  n_success
 #>          3
@@ -265,7 +265,7 @@ dim(V)                       # 40 trials x p(p+1)/2 features
 
 covs_rec <- untangent_space(V)   # inverse map
 max(abs(covs_rec[[1]] - covs[[1]]))
-#> [1] 3.524958e-15
+#> [1] 3.108624e-15
 ```
 
 ### Riemannian distances, means, and barycenter whitening
@@ -350,7 +350,7 @@ txt <- report_whitening(m, data = X_train, file = NULL)
 cat(substr(txt, 1, 280), "...\n")
 #> # Whitening Report
 #> 
-#> - Generated at: 2026-12-10 17:22:23 UTC
+#> - Generated at: 2026-12-10 17:30:53 UTC
 #> - Method: PCA
 #> - Dimensions: 16 -> 16
 #> - n_comp: 16

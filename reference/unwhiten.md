@@ -46,5 +46,5 @@ m <- whiten_model(X, method = "ZCA", lambda = 0)
 Z <- predict(m, X)
 X_rec <- unwhiten(m, Z)
 max(abs(X_rec - X))
-#> [1] 4.884981e-15
+#> [1] 6.217249e-15
 ```
