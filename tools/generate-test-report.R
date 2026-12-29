@@ -1,4 +1,6 @@
 #!/usr/bin/env Rscript
+# Run from the repository root. Keep this helper outside tests/ so covr
+# runs the installed package's tests once through tests/testthat.R.
 
 args <- commandArgs(trailingOnly = TRUE)
 output <- if (dir.exists("tests")) "tests/test-report.md" else "test-report.md"

@@ -345,7 +345,7 @@ testthat::test_local()
 Generate test report markdown:
 
 ```r
-Rscript tests/generate-test-report.R --output tests/test-report.md
+Rscript tools/generate-test-report.R --output tests/test-report.md
 ```
 
 ## Notes

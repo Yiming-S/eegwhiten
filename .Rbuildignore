@@ -3,7 +3,6 @@
 ^\.github$
 ^inst/bench$
 ^tests/test-report\.md$
-^tests/generate-test-report\.R$
 ^.*\.Rcheck$
 ^.*\.tar\.gz$
 ^_pkgdown\.yml$
