@@ -72,9 +72,9 @@ str(ea$aligned)
 
 }
 \references{
-He, H., and Wu, D. (2019). Transfer learning for brain-computer interfaces:
+He, H., and Wu, D. (2020). Transfer learning for brain-computer interfaces:
 A Euclidean space data alignment approach. IEEE Transactions on Biomedical
-Engineering.
+Engineering, 67(2), 399-410. \doi{10.1109/TBME.2019.2913914}
 }
 \seealso{
 \code{\link{predict.ea_model}}, \code{\link{inverse_ea}},

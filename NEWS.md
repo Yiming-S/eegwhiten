@@ -1,5 +1,11 @@
 # eegwhiten 1.1.0
 
+* `report_whitening()` returns Markdown text by default. To save a report,
+  pass a path such as `file = "whitening-report.md"`. This replaces an
+  existing file at that path.
+* The bundled example now simulates the specified channel covariance and
+  calls `unwhiten()` with the model first. The `PCA()` help page documents
+  the shape and meaning of each optional output.
 * `fit_cov_subspace()` learns a common basis for rank-deficient training
   covariances. Use `predict()` to project new trials and
   `lift_cov_subspace()` to return to channel coordinates.

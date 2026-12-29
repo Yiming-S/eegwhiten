@@ -801,9 +801,10 @@ predict.whiten_tune <- function(object, newdata, ...) {
   stats::predict(object$best_model, newdata, ...)
 }
 
-#' One-Click Whitening Report
+#' Generate a whitening report
 #'
-#' Generates a markdown report with model settings and whitening diagnostics.
+#' Returns a Markdown report with model settings and whitening diagnostics.
+#' For a tuning result, the report also includes the candidate ranking.
 #'
 #' @param model A \code{whiten_model} or \code{whiten_tune} object.
 #' @param data Optional original-space data matrix used to compute
@@ -812,12 +813,13 @@ predict.whiten_tune <- function(object, newdata, ...) {
 #'   \code{predict(model, data)} is used.
 #' @param tune_result Optional tuning result from
 #'   \code{auto_tune_whitening()}.
-#' @param file Output markdown path. If \code{NULL}, returns report text
-#'   without writing to disk.
+#' @param file Optional output path. The default, \code{NULL}, keeps the
+#'   report in memory. Supplying a path creates any missing parent
+#'   directories and replaces an existing file at that path.
 #' @param digits Numeric formatting precision.
 #'
-#' @return If \code{file} is non-NULL, invisibly returns the output path.
-#'   Otherwise returns the markdown text.
+#' @return A single character string containing the Markdown report by
+#'   default. When writing a file, returns the path invisibly.
 #'
 #' @seealso \code{\link{whiten_model}}, \code{\link{auto_tune_whitening}}
 #'
@@ -825,7 +827,7 @@ predict.whiten_tune <- function(object, newdata, ...) {
 #' set.seed(1)
 #' X <- matrix(rnorm(200 * 6), 200, 6)
 #' m <- whiten_model(X, method = "ZCA", lambda = 0.1)
-#' txt <- report_whitening(m, data = X, file = NULL)
+#' txt <- report_whitening(m, data = X)
 #' cat(txt)
 #'
 #' @export
@@ -833,7 +835,7 @@ report_whitening <- function(model,
                              data = NULL,
                              Z = NULL,
                              tune_result = NULL,
-                             file = "whitening-report.md",
+                             file = NULL,
                              digits = 4) {
   if (inherits(model, "whiten_tune")) {
     tune_result <- model
@@ -842,6 +844,11 @@ report_whitening <- function(model,
 
   if (!inherits(model, "whiten_model")) {
     stop("model must be a 'whiten_model' or 'whiten_tune' object.")
+  }
+
+  if (!is.null(file) && (!is.character(file) || length(file) != 1L ||
+                        is.na(file) || !nzchar(trimws(file)) || dir.exists(file))) {
+    stop("file must be NULL or a single non-empty file path.")
   }
 
   if (!is.null(data)) {

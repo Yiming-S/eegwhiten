@@ -6,7 +6,7 @@
 \alias{eegwhiten-package}
 \title{eegwhiten: Whitening Transforms for EEG Covariance Matrices}
 \description{
-Whitening transforms (PCA, PCA on the correlation matrix, ZCA, ZCA on the correlation matrix, SVD and Cholesky) with a simple fit/transform API for EEG data, where rows are trials/epochs and columns are channels or features. Provides reusable model objects, inverse transforms, covariance shrinkage (Ledoit-Wolf and OAS) and robust covariance estimators including regularized Tyler estimation, cross-validated tuning by held-out Gaussian log likelihood or whitening quality, and diagnostics. Also includes cross-session and cross-subject transfer-learning tools (Euclidean alignment and per-domain recentering), shared subspace projection of rank-deficient covariances, Riemannian tangent-space mapping with optional trimmed reference means, and generalized-eigenvalue ("relative") whitening.
+Fits whitening transforms to electroencephalography (EEG) data and applies them to new trials, sessions or participants. Implements covariance and correlation whitening methods described by Kessy, Lewin and Strimmer (2018) \doi{10.1080/00031305.2016.1277159}, regularized Tyler estimation by Chen, Wiesel and Hero (2011) \doi{10.1109/TSP.2011.2138698} and Euclidean alignment by He and Wu (2020) \doi{10.1109/TBME.2019.2913914}. Supports per-trial covariance estimation, shared subspaces for rank-deficient data, Riemannian tangent-space features, trimmed reference means and inverse transforms. Grouped cross-validation compares covariance estimators by whitening quality or held-out Gaussian log likelihood as in Engemann and Gramfort (2015) \doi{10.1016/j.neuroimage.2014.12.040}.
 }
 \seealso{
 Useful links:
@@ -18,7 +18,7 @@ Useful links:
 
 }
 \author{
-\strong{Maintainer}: Yiming Shen \email{yiming.shen001@umb.edu}
+\strong{Maintainer}: Yiming Shen \email{sym0574@gmail.com}
 
 }
 \keyword{internal}

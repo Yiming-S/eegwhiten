@@ -27,6 +27,29 @@
 #'   recomputing the decomposition. Reused only when it holds at least
 #'   \code{n_comp} components.
 #'
+#' @return A list containing only the requested elements. Let \eqn{d} be the
+#'   number of channels and \eqn{k} the number of retained components
+#'   (\eqn{k = d} when \code{n_comp = NULL}). By default the list contains
+#'   \code{W}, \code{Phi} and \code{Psi}. If all three output flags are
+#'   \code{FALSE}, the list is empty.
+#'   \item{W}{A \eqn{k \times d} whitening matrix when \code{returnW = TRUE}.
+#'     Multiply centered data on the right by \code{t(W)} to obtain scores.}
+#'   \item{Phi}{A \eqn{d \times k} loading matrix when \code{PhiPsi = TRUE}.
+#'     Each column is a retained eigenvector multiplied by the square root
+#'     of its eigenvalue.}
+#'   \item{Psi}{A \eqn{d \times k} matrix of standardized loadings when
+#'     \code{PhiPsi = TRUE}. Each row of \code{Phi} is divided by the
+#'     corresponding channel standard deviation from \code{Sigma}.}
+#'   \item{decomp}{When \code{return_decomp = TRUE}, a list containing the
+#'     \eqn{d \times k} eigenvector matrix \code{U}, the length-\eqn{k}
+#'     vector of eigenvalues \code{D}, and the \eqn{k \times d} matrix
+#'     \code{inv_tW}. Multiplying the scores on the right by \code{inv_tW}
+#'     reconstructs the centered data projected onto the retained components.}
+#'
+#'   Each of \code{W}, \code{Phi} and \code{Psi} has a \code{method} attribute
+#'   of \code{"PCA"}. Component labels start at \code{"PC1"}. Channel labels
+#'   come from \code{colnames(Sigma)} when available.
+#'
 #' @seealso \code{\link{whiten_fit}}, \code{\link{PCA_cor}}, \code{\link{ZCA}}
 #'
 #' @examples

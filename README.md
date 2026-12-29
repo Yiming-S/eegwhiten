@@ -111,7 +111,7 @@ for the original rows and use `result$kept_rows` to subset labels.
 - Relative / generalized-eigenvalue whitening (CSP/xDAWN-style): `whiten_relative()`
 - Spatial filters and forward patterns: `whitening_patterns()`
 - Automatic hyperparameter tuning with an analytic fast path: `auto_tune_whitening()`
-- One-click markdown report: `report_whitening()`
+- Markdown reports for fitted models and tuning results: `report_whitening()`
 
 ## At a glance
 
@@ -274,10 +274,10 @@ X1_back <- inverse_ea(ea$model, Z1, center = ea$centers[[1]])
 
 ### Cross-session recentering (per-domain alignment)
 
-`recenter()` aligns each session/subject by its *own* covariance, mapping every
-domain to the identity. Unlike `euclidean_alignment()` (a single shared
-transform from the grand-mean covariance), this removes between-session shift
-the way Euclidean Alignment (He & Wu, 2019) is meant to.
+`recenter()` maps each session's covariance to the identity using a separate
+transform for that session. This follows the alignment principle described
+by [He and Wu (2020)](https://doi.org/10.1109/TBME.2019.2913914).
+`euclidean_alignment()` uses a single transform for the whole input list.
 
 ```r
 X_list <- list(
@@ -376,11 +376,13 @@ X_tensor_rec <- unwhiten_tensor(m_t, Z_tensor)
 
 ## Reporting
 
-Generate a markdown report for one model or a tuning result.
+By default, `report_whitening()` returns Markdown text in memory. Supply
+`file` to save a report. An explicit path replaces any existing file there.
 
 ```r
-# Model report
-report_whitening(m, data = X_train, file = "whitening-report.md")
+# Preview a model report
+txt <- report_whitening(m, data = X_train)
+cat(txt)
 
 # Tuning report (includes ranking table)
 report_whitening(tuned, data = X_train, file = "whitening-tuned-report.md")

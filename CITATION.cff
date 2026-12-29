@@ -6,7 +6,7 @@ abstract: "A focused R library of covariance whitening and covariance-alignment 
 authors:
   - family-names: "Shen"
     given-names: "Yiming"
-    email: "yiming.shen001@umb.edu"
+    email: "sym0574@gmail.com"
     orcid: "https://orcid.org/0009-0004-6282-3755"
 version: "1.1.0"
 repository-code: "https://github.com/Yiming-S/eegwhiten"

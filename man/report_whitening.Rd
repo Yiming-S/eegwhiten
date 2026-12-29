@@ -2,14 +2,14 @@
 % Please edit documentation in R/whiten_enhancements.R
 \name{report_whitening}
 \alias{report_whitening}
-\title{One-Click Whitening Report}
+\title{Generate a whitening report}
 \usage{
 report_whitening(
   model,
   data = NULL,
   Z = NULL,
   tune_result = NULL,
-  file = "whitening-report.md",
+  file = NULL,
   digits = 4
 )
 }
@@ -25,23 +25,25 @@ diagnostics.}
 \item{tune_result}{Optional tuning result from
 \code{auto_tune_whitening()}.}
 
-\item{file}{Output markdown path. If \code{NULL}, returns report text
-without writing to disk.}
+\item{file}{Optional output path. The default, \code{NULL}, keeps the
+report in memory. Supplying a path creates any missing parent
+directories and replaces an existing file at that path.}
 
 \item{digits}{Numeric formatting precision.}
 }
 \value{
-If \code{file} is non-NULL, invisibly returns the output path.
-  Otherwise returns the markdown text.
+A single character string containing the Markdown report by
+  default. When writing a file, returns the path invisibly.
 }
 \description{
-Generates a markdown report with model settings and whitening diagnostics.
+Returns a Markdown report with model settings and whitening diagnostics.
+For a tuning result, the report also includes the candidate ranking.
 }
 \examples{
 set.seed(1)
 X <- matrix(rnorm(200 * 6), 200, 6)
 m <- whiten_model(X, method = "ZCA", lambda = 0.1)
-txt <- report_whitening(m, data = X, file = NULL)
+txt <- report_whitening(m, data = X)
 cat(txt)
 
 }

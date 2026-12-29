@@ -35,7 +35,7 @@ Whitens one data matrix by the inverse square root of its own covariance
 (or a supplied reference covariance), mapping that covariance to the
 identity. Applied independently to each session/subject, this is the
 per-domain recentering at the heart of Euclidean Alignment (He and Wu,
-2019) and Riemannian recentering (Zanini et al., 2018): every domain's mean
+2020) and Riemannian recentering (Zanini et al., 2018). Every domain's mean
 covariance is moved to a common point, which removes the bulk of
 between-session / between-subject covariance shift before classification.
 }
@@ -53,9 +53,9 @@ diag(round(cov(rc$Z), 6))
 
 }
 \references{
-He, H., and Wu, D. (2019). Transfer learning for brain-computer interfaces:
+He, H., and Wu, D. (2020). Transfer learning for brain-computer interfaces:
 A Euclidean space data alignment approach. IEEE Transactions on Biomedical
-Engineering.
+Engineering, 67(2), 399-410. \doi{10.1109/TBME.2019.2913914}
 }
 \seealso{
 \code{\link{euclidean_alignment}}, \code{\link{whiten_batch}} with

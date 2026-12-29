@@ -205,12 +205,9 @@ refitted on all training rows before predicting the separate test data.
 
 ## Cross-session / cross-subject transfer
 
-Independent per-matrix whitening removes the very between-session covariance
-structure transfer learning needs. `eegwhiten` offers alignment instead.
-
-**Per-domain recentering** (`recenter()`) aligns each session by its *own*
-covariance, mapping every domain to the identity -- the Euclidean Alignment idea
-of He and Wu (2019):
+**Per-domain recentering** (`recenter()`) uses each session's covariance to
+fit a separate transform. Applying it maps that covariance to the identity,
+following the alignment principle of He and Wu (2020).
 
 ```{r recenter}
 X_list <- list(
@@ -392,15 +389,20 @@ dim(X_t_rec)
 
 ## Reporting
 
+By default, the report is a single Markdown string. To save it, supply a
+path in `file`. This creates missing directories and replaces any existing
+file at that path.
+
 ```{r report}
-txt <- report_whitening(m, data = X_train, file = NULL)
+txt <- report_whitening(m, data = X_train)
 cat(substr(txt, 1, 280), "...\n")
 ```
 
 ## References
 
-- He, H., and Wu, D. (2019). Transfer learning for brain-computer interfaces:
-  A Euclidean space data alignment approach. *IEEE TBME*.
+- He, H., and Wu, D. (2020). [Transfer learning for brain-computer interfaces:
+  A Euclidean space data alignment approach](https://doi.org/10.1109/TBME.2019.2913914).
+  *IEEE Transactions on Biomedical Engineering*, 67(2), 399–410.
 - Barachant, A., et al. (2012). Multiclass brain-computer interface
   classification by Riemannian geometry. *IEEE TBME*.
 - Haufe, S., et al. (2014). On the interpretation of weight vectors of linear
