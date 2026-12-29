@@ -183,12 +183,11 @@ test_that("print summary and plot methods are available", {
   expect_s3_class(s, "summary.whiten_model")
   expect_no_error(print(s))
 
-  tmp <- tempfile(fileext = ".png")
-  grDevices::png(tmp)
-  dev <- plot(m, data = X)
-  grDevices::dev.off()
-
-  expect_true(file.exists(tmp))
+  tmp <- withr::local_tempfile(fileext = ".pdf")
+  previous <- grDevices::dev.cur()
+  dev <- withr::with_pdf(tmp, plot(m, data = X))
+  expect_identical(grDevices::dev.cur(), previous)
+  expect_gt(file.size(tmp), 0)
   expect_true(is.matrix(dev))
   expect_equal(nrow(dev), m$dim_out)
   expect_equal(ncol(dev), m$dim_out)
@@ -428,7 +427,7 @@ test_that("one-click whitening report is generated", {
     seed = 11
   )
 
-  out_file <- tempfile(fileext = ".md")
+  out_file <- withr::local_tempfile(fileext = ".md")
   report_path <- report_whitening(tuned, data = X, file = out_file)
 
   expect_equal(report_path, out_file)

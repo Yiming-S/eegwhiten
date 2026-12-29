@@ -3,7 +3,7 @@ Type: Package
 Title: Whitening Transforms for EEG Covariance Matrices
 Version: 1.1.0
 Authors@R: person("Yiming", "Shen", email = "sym0574@gmail.com",
-    role = c("aut", "cre"))
+    role = c("aut", "cre"), comment = c(ORCID = "0009-0004-6282-3755"))
 Description:
     Fits whitening transforms to electroencephalography (EEG) data and
     applies them to new trials, sessions or participants. Implements
@@ -26,15 +26,21 @@ Depends: R (>= 3.6.0)
 Imports:
     stats,
     graphics,
-    grDevices
+    grDevices,
+    withr (>= 2.5.0)
 Suggests:
     knitr,
-    rmarkdown,
+    mlr3 (>= 0.20.0),
+    mlr3pipelines (>= 0.12.0),
+    paradox (>= 1.0.0),
     pkgload,
+    R6,
+    recipes (>= 1.1.0),
+    rlang,
+    rmarkdown,
     robustbase,
     RSpectra,
-    testthat (>= 3.0.0),
-    withr
+    testthat (>= 3.1.5)
 VignetteBuilder: knitr
 Config/testthat/edition: 3
 RoxygenNote: 7.3.3

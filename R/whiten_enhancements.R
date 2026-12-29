@@ -299,7 +299,10 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
 #' @param sample_weight Optional sample weights (used in training folds).
 #' @param cv_folds Number of random folds. Stratification requires at least
 #'   this many samples per class. Ignored when \code{fold_id} is supplied.
-#' @param seed Optional random seed.
+#' @param seed Optional seed for fold generation, stochastic fits and custom
+#'   scores, including when \code{fold_id} fixes the folds. With a seed, the
+#'   caller's random number state is restored on return or error. With
+#'   \code{NULL}, random draws advance the caller's stream as usual.
 #' @param scoring With \code{"auto"}, use nearest-centroid \code{"accuracy"}
 #'   when labels are supplied and \code{"unsupervised"} otherwise. The
 #'   unsupervised score measures the deviation of the validation covariance
@@ -318,7 +321,11 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
 #' @param tyler_tol Convergence tolerance for Tyler covariance.
 #' @param tyler_max_iter Maximum iterations for Tyler covariance.
 #' @param tyler_eps Numerical stabilization floor for Tyler covariance.
-#' @param eig_method Eigen solver backend.
+#' @param eig_method Eigen solver backend for model fits. \code{"base"} uses
+#'   \code{eigen()}. \code{"auto"} checks for the optional \pkg{RSpectra}
+#'   package only for partial decompositions. Explicit \code{"rspectra"}
+#'   requires the package for eigen-based fits, even when a full spectrum
+#'   is computed with \code{eigen()}.
 #' @param fast Logical; fast mode for eigensolver.
 #' @param sign_reference Optional reference vectors for sign stabilization.
 #' @param top_n Maximum number of rows in each of \code{ranking} and
@@ -542,7 +549,13 @@ auto_tune_whitening <- function(X,
 
   supervised <- identical(scoring, "accuracy")
   fold_y <- if (supervised) y else NULL
-  folds <- .make_cv_folds(n, cv_folds, fold_y, seed, fold_id)
+  # Seed once for the whole search, including stochastic fits on fixed folds
+  # and the final full-data fit. Do not restart the stream after sampling.
+  if (!is.null(seed)) {
+    withr::local_preserve_seed()
+    set.seed(seed)
+  }
+  folds <- .make_cv_folds(n, cv_folds, fold_y, fold_id = fold_id)
   if (any(n - lengths(folds) < 2L)) stop("Each training set needs at least two rows.")
   if (!supervised && !gaussian && is.null(score_fn) && any(lengths(folds) < 2L)) {
     stop("Unsupervised scoring needs at least two validation rows per fold.")

@@ -32,15 +32,22 @@ Core capabilities:
 
 ## Installation
 
-```r
-# install.packages("devtools")
-devtools::install_github("Yiming-S/eegwhiten")
+To install from a source archive, run the following command in the
+directory containing the archive. R's package installer needs `withr`
+2.5.0 or newer.
+
+```sh
+R CMD INSTALL eegwhiten_1.1.0.tar.gz
 ```
 
-For local development:
+### Development version
+
+For development, install from GitHub with `devtools` or load a local
+checkout with `pkgload`. Run the second command from the repository root.
 
 ```r
-# install.packages("pkgload")
+devtools::install_github("Yiming-S/eegwhiten")
+# For a local checkout
 pkgload::load_all(".")
 ```
 
@@ -247,6 +254,10 @@ scores. The default fast path reuses eligible projections. Use
 `fast_tune = FALSE` to refit every candidate. Each table has its own
 `top_n` limit.
 
+A supplied `seed` controls the fold split, stochastic estimators and custom
+scores. Tuning restores the caller's random number state even if a fit
+fails. With `seed = NULL`, random draws advance the current stream.
+
 To compare covariance estimators on unseen sessions, score the Gaussian
 log density of each held-out row in the original units. Higher scores are
 better. Each session has equal weight. Keep all channels and leave both
@@ -290,6 +301,13 @@ The EA and recentering modes keep zero shrinkage when you omit `lambda`.
 Explicit shrinkage changes the reference estimate. The transform still
 acts on the original data. For precomputed covariances supply a numeric
 intensity. Set `ea_input` explicitly for ambiguous square matrices.
+
+With `mode = "shared_model"`, the first matrix supplies the training
+model. With `mode = "ea"`, every matrix contributes to the initial
+reference. To hold out sessions, fit EA on training data only and reuse
+that model for prediction. If an individual fit or prediction fails,
+sequential and parallel processing both stop with the first failing input
+index in list order, for example `X_list[[3]]`.
 
 ### Euclidean Alignment (EA) model API
 
@@ -425,15 +443,20 @@ By default, `report_whitening()` returns Markdown text in memory. Supply
 txt <- report_whitening(m, data = X_train)
 cat(txt)
 
-# Tuning report (includes ranking table)
-report_whitening(tuned, data = X_train, file = "whitening-tuned-report.md")
+# Save and inspect a temporary tuning report
+path <- tempfile(fileext = ".md")
+report_whitening(tuned, data = X_train, file = path)
+head(readLines(path))
+unlink(path)
 ```
 
 ## Optional modeling interfaces
 
 The installed examples provide a `recipes` step and an `mlr3pipelines`
-operator. Source the relevant script in each session after installing its
-framework. Both learn the transform on training rows, replace the selected
+operator. For the recipe, install `recipes` (>= 1.1.0) and its dependency
+`rlang`. For the operator, install `mlr3pipelines` (>= 0.12.0) with
+`mlr3`, `paradox` and `R6`. Source the relevant script in each session.
+Both learn the transform on training rows, replace the selected
 predictors and preserve outcomes and other columns. Both examples use
 the same simulated trials.
 
@@ -498,6 +521,8 @@ measures interoperability. The script reports balanced accuracy separately.
 - `lambda = "auto"` currently supports `cov_estimator = "empirical"`.
 - `whiten_model_update()` currently supports models using empirical covariance moments.
 - `mcd` estimator requires package `robustbase`.
+- With `eig_method = "auto"`, only partial eigendecompositions check for
+  `RSpectra`. Use `eig_method = "base"` to select R's built-in solver.
 - For train/test workflows, avoid fitting whitening independently on train and test matrices.
 
 ## License

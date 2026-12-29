@@ -18,7 +18,7 @@ Useful links:
 
 }
 \author{
-\strong{Maintainer}: Yiming Shen \email{sym0574@gmail.com}
+\strong{Maintainer}: Yiming Shen \email{sym0574@gmail.com} (\href{https://orcid.org/0009-0004-6282-3755}{ORCID})
 
 }
 \keyword{internal}

@@ -4,6 +4,12 @@
 # fitted <- recipes::prep(rec, training = train)
 # scores <- recipes::bake(fitted, new_data = test)
 
+if (!requireNamespace("recipes", quietly = TRUE) ||
+    utils::packageVersion("recipes") < "1.1.0") {
+  stop("The EEG whitening step requires recipes >= 1.1.0 and its dependency rlang.",
+       call. = FALSE)
+}
+
 step_eegwhiten <- function(recipe, ..., method = "ZCA", lambda = "auto",
                            n_comp = NULL, prefix = "EEGW",
                            id = recipes::rand_id("eegwhiten")) {

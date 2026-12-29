@@ -127,18 +127,17 @@
     ))
   }
 
-  rs_available <- requireNamespace("RSpectra", quietly = TRUE)
-  use_rs <- FALSE
-  if (method == "rspectra") {
-    if (!rs_available) {
+  # A full spectrum always uses eigen(). Avoid loading RSpectra and its
+  # dependencies unless a partial solve is possible or it was requested.
+  use_rs <- method == "rspectra" || (method == "auto" && k < d)
+  if (use_rs && !requireNamespace("RSpectra", quietly = TRUE)) {
+    if (method == "rspectra") {
       stop("eig_method = 'rspectra' requires package 'RSpectra'.")
     }
-    use_rs <- k < d
-  } else if (method == "auto") {
-    use_rs <- rs_available && k < d
+    use_rs <- FALSE
   }
 
-  if (use_rs) {
+  if (use_rs && k < d) {
     opts <- if (fast) list(tol = 1e-4, maxitr = 1000) else list()
     # Avoid absolute solver tolerances distorting tiny voltage covariances.
     magnitude <- max(abs(Sigma))
@@ -512,8 +511,6 @@
                                   logical(1)))) {
       stop("fold_id must leave every class represented in each training set.")
     }
-    # With fixed folds, stochastic estimators and custom scorers still use RNG.
-    if (!is.null(seed)) set.seed(seed)
     return(split(seq_len(n), ids))
   }
 
@@ -525,7 +522,10 @@
   if (!is.null(y) && any(table(y) < k)) {
     stop("Each class must have at least cv_folds samples for stratified tuning. Reduce cv_folds or set fold_id.")
   }
-  if (!is.null(seed)) set.seed(seed)
+  if (!is.null(seed)) {
+    withr::local_preserve_seed()
+    set.seed(seed)
+  }
 
   if (is.null(y)) {
     idx <- sample.int(n)

@@ -83,9 +83,10 @@ c(diag_mean = d$diag_mean, offdiag_frob = d$offdiag_frob,
 Compare the input correlations and the held-out output covariance.
 
 ```{r vis-before-after, fig.height = 3.2, fig.alt = "Side-by-side heatmaps showing strong input correlation before whitening and an approximately diagonal covariance matrix after whitening."}
-par(mfrow = c(1, 2), mar = c(1, 1, 2.5, 1))
-heat(cor(X_test), "before: cor(X)")
-heat(cov(predict(m, X_test)), "after: cov(Z)")
+withr::with_par(list(mfrow = c(1, 2), mar = c(1, 1, 2.5, 1)), {
+  heat(cor(X_test), "before: cor(X)")
+  heat(cov(predict(m, X_test)), "after: cov(Z)")
+})
 ```
 
 ## Whitening methods
@@ -281,9 +282,14 @@ ea <- euclidean_alignment(X_list, input = "raw", mean_method = "logeuclid")
 str(ea$aligned, max.level = 1)
 ```
 
-At prediction time, `self_center = TRUE` uses the mean of the entire test
-batch. Use the training mean for single observations. The inverse reads the
-batch mean from the prediction unless you supply `center` explicitly.
+### Centering new observations with a fitted whitening model
+
+For a model fitted by `whiten_model()`, `predict.whiten_model()` uses the
+training mean by default. Keep that default for single observations.
+Set `self_center = TRUE` to use the mean of an entire test batch with at
+least two rows. `unwhiten()` reads that mean from the prediction unless you
+supply `center` explicitly. The EA model above has its own centering rules
+documented in `predict.ea_model()`.
 
 ```{r self-center}
 m_tr <- whiten_model(X_list[[1]], method = "ZCA", lambda = 0.1)

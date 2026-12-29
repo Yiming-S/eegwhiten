@@ -3,6 +3,12 @@
 # transformed_train <- op$train(list(train_task))[[1]]
 # transformed_test <- op$predict(list(test_task))[[1]]
 
+if (!requireNamespace("mlr3pipelines", quietly = TRUE) ||
+    utils::packageVersion("mlr3pipelines") < "0.12.0") {
+  stop("The EEG whitening operator requires mlr3pipelines >= 0.12.0 and its dependencies (mlr3, paradox and R6).",
+       call. = FALSE)
+}
+
 PipeOpEEGWhiten <- R6::R6Class(
   "PipeOpEEGWhiten", inherit = mlr3pipelines::PipeOpTaskPreprocSimple,
   public = list(

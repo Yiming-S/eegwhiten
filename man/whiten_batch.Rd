@@ -34,11 +34,17 @@ whiten_batch(
 )
 }
 \arguments{
-\item{X_list}{List of numeric matrices, each [n_trials x n_channels].}
+\item{X_list}{Nonempty list of numeric matrices with observations in
+rows and channels in columns. In \code{"ea"} mode the list may instead
+contain square channel covariance matrices. Shared models and EA
+require matching channels across matrices.}
 
-\item{center}{Logical; whether to subtract the column means in each matrix.}
+\item{center}{Logical. Subtract column means before transforming raw
+data. Shared models reuse the first matrix's means. Other modes use
+each matrix's own means. Ignored for precomputed covariances.}
 
-\item{method}{Whitening method; one of \code{"SVD"}, \code{"ZCA"},
+\item{method}{Whitening method for independent and shared models.
+One of \code{"SVD"}, \code{"ZCA"},
 \code{"ZCA-cor"}, \code{"PCA"}, \code{"PCA-cor"}, \code{"Cholesky"}.
 Underscore aliases \code{"ZCA_cor"} and \code{"PCA_cor"} are also accepted.}
 
@@ -59,10 +65,10 @@ to automatic estimation.}
 One of \code{"oas"} or \code{"lw"} for the identity target.
 The diagonal target uses the Schaefer-Strimmer estimator.}
 
-\item{sample_weight}{Optional sample weights.
-For a single matrix, provide one numeric vector.
-For multiple matrices in \code{mode = "independent"}, provide a list
-with one vector per matrix.}
+\item{sample_weight}{Optional nonnegative observation weights. Supply
+one vector for a single fit or a list with one entry per input.
+Shared models use only the first matrix's weights. EA and recentering
+ignore weights with a warning.}
 
 \item{cov_estimator}{For independent or shared models, one of
 \code{"empirical"}, \code{"mcd"}, \code{"tyler"} or
@@ -85,17 +91,14 @@ for iterative eigensolvers.}
 \item{sign_reference}{Optional reference vectors used for stable component
 sign orientation in \code{"PCA"}, \code{"PCA-cor"}, and \code{"SVD"}.}
 
-\item{shared_model}{Logical; if \code{TRUE}, fit one model on the first
-matrix and apply it to all matrices in \code{X_list}. If \code{FALSE},
-each matrix is whitened independently.}
+\item{shared_model}{Deprecated logical flag. Use \code{mode = "shared_model"}.}
 
 \item{mode}{Batch whitening strategy:
 \code{"independent"} (fit each matrix separately),
 \code{"shared_model"} (fit once on first matrix),
 \code{"ea"} (Euclidean Alignment with a single global reference covariance),
-or \code{"recenter"} (per-domain recentering: align each matrix by its own
-covariance so every domain is whitened to the identity; see
-\code{\link{recenter}}).}
+or \code{"recenter"} (fit a separate covariance reference to each raw
+matrix using \code{\link{recenter}}).}
 
 \item{ea_mean}{Mean type used in \code{"ea"} mode; one of
 \code{"riemann"}, \code{"logeuclid"}, or \code{"euclid"}.}
@@ -107,11 +110,11 @@ covariance so every domain is whitened to the identity; see
 
 \item{ea_max_iter}{Maximum iterations for Riemannian mean in \code{"ea"} mode.}
 
-\item{parallel}{Logical; if \code{TRUE}, use multicore processing for
-per-matrix operations on Unix-like systems.}
+\item{parallel}{Logical. Use forked workers for per-matrix operations
+on Unix-like systems. Other platforms warn and run sequentially.}
 
-\item{n_cores}{Integer; number of worker processes when
-\code{parallel = TRUE}.}
+\item{n_cores}{Positive integer giving the maximum number of workers.
+A single worker or a single input uses sequential processing.}
 
 \item{shrink_target}{Covariance shrinkage target; one of \code{"identity"}
 or \code{"diagonal"}. See \code{\link{whiten_model}}.}
@@ -125,21 +128,50 @@ for \code{mode = "ea"} pre-clean the inputs instead.}
 mode. All matrices are transformed. See \code{\link{spd_mean}}.}
 }
 \value{
-A list of results as returned by \code{whiten_matrix()}. In
-  \code{"ea"} and \code{"recenter"} modes each entry reports the
-  actual \code{lambda}, \code{lambda_method} (\code{NA} for numeric
-  intensities) and \code{shrink_target} for that matrix.
+A list in input order, preserving input names. Each entry has
+  the transformed matrix \code{Z}, original row indices \code{kept_rows},
+  transform \code{W}, centering vector \code{center}, \code{method},
+  \code{lambda}, \code{lambda_method} and the following mode-specific
+  fields:
+  \describe{
+    \item{\code{independent}}{The result of \code{\link{whiten_matrix}}
+      for that input, including its own fitted \code{model}.}
+    \item{\code{shared_model}}{The same fields, with a single
+      \code{whiten_model} fitted to the first input and reused in each
+      entry. The model is also stored in the list's \code{model} attribute.}
+    \item{\code{ea}}{A shared \code{ea_model} in each entry and in the
+      \code{model} attribute. With covariance input, \code{Z} is an
+      aligned covariance and \code{center} is \code{NULL}.}
+    \item{\code{recenter}}{A separate reference transform for each
+      matrix. The \code{model} field is \code{NULL}.}
+  }
+  EA and recentering also report \code{shrink_target}. They use
+  \code{NULL} for \code{n_comp} and \code{var_threshold} and
+  \code{NA} for \code{explained_var}.
 }
 \description{
-Each matrix in \code{X_list} is whitened independently using
-\code{whiten_matrix}. For proper train/test usage, fit a model
-on training data with \code{whiten_model()} and call
-\code{predict()} on test data instead of using this function.
+Fit separate transforms, reuse the first fit across matrices, align to
+a shared covariance or recenter each domain. For train/test evaluation,
+use \code{mode = "shared_model"} with the training matrix first, or fit
+\code{\link{whiten_model}} on training data and call \code{predict()}.
 }
 \details{
-In \code{"ea"} and \code{"recenter"} modes, shrinkage affects
+The method, component selection, covariance estimator, Tyler
+  controls, eigensolver settings and sign reference apply only to
+  independent and shared whitening models.
+
+  In \code{"ea"} and \code{"recenter"} modes, shrinkage affects
   reference estimation only. In \code{"ea"} mode it precedes trimming.
   The fitted transform is applied to the original signals or covariances.
+  EA fits its common reference on the whole list. For a training-only
+  reference, use \code{\link{euclidean_alignment}} on the training
+  matrices and apply its model to held-out data with \code{predict()}.
+
+  An error in an individual fit or prediction stops the batch.
+  Sequential and parallel processing report the first failing input
+  in list order with its index and the original error message. No
+  partial list is returned. Errors in a shared reference can concern
+  the entire batch.
 }
 \examples{
 set.seed(1)

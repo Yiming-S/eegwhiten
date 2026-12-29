@@ -66,7 +66,10 @@ For both Tyler estimators a non-converged training fit fails its fold.}
 \item{cv_folds}{Number of random folds. Stratification requires at least
 this many samples per class. Ignored when \code{fold_id} is supplied.}
 
-\item{seed}{Optional random seed.}
+\item{seed}{Optional seed for fold generation, stochastic fits and custom
+scores, including when \code{fold_id} fixes the folds. With a seed, the
+caller's random number state is restored on return or error. With
+\code{NULL}, random draws advance the caller's stream as usual.}
 
 \item{scoring}{With \code{"auto"}, use nearest-centroid \code{"accuracy"}
 when labels are supplied and \code{"unsupervised"} otherwise. The
@@ -91,7 +94,11 @@ finite number per fold. Higher scores win. Leave this argument
 
 \item{tyler_eps}{Numerical stabilization floor for Tyler covariance.}
 
-\item{eig_method}{Eigen solver backend.}
+\item{eig_method}{Eigen solver backend for model fits. \code{"base"} uses
+\code{eigen()}. \code{"auto"} checks for the optional \pkg{RSpectra}
+package only for partial decompositions. Explicit \code{"rspectra"}
+requires the package for eigen-based fits, even when a full spectrum
+is computed with \code{eigen()}.}
 
 \item{fast}{Logical; fast mode for eigensolver.}
 

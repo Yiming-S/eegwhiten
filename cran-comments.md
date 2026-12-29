@@ -7,25 +7,27 @@ data, session alignment and grouped cross-validation.
 
 ## Local checks on 2026-12-29 (UTC)
 
-I ran both checks on the same source archive on macOS (Apple Silicon)
-with R 4.4.2, HTML Tidy 5.8.0 and V8 8.0.1.
+I built eegwhiten_1.1.0.tar.gz with R 4.6.2 on macOS (Apple Silicon).
+Both checks used that same source archive.
 
-* `R CMD check` reported 0 errors, 0 warnings and 0 notes.
-* `R CMD check --as-cran` reported 0 errors, 0 warnings and 2 notes.
-  The first identifies the package as a new submission. The second says
-  that R could not verify the current time. I checked the archive separately
-  and found no future timestamps.
+* R 4.6.2 ran `R CMD check` with 0 errors, 0 warnings and 0 notes.
+* R-devel (2026-12-28 r91183) ran `R CMD check --as-cran` with
+  0 errors, 0 warnings and 1 note. The only note was "New submission".
 
-All 1,373 test expectations passed with no skips. Examples, vignette
-rebuilding and both the HTML and PDF manuals passed the strict check.
+All 1,467 expectations in 244 test blocks passed on both versions of R
+with no skips. The strict check included CRAN incoming checks, examples,
+vignette rebuilding and the HTML and PDF manuals. File timestamps passed.
 
 ## Continuous integration
 
 GitHub Actions checks the package on Ubuntu (R-devel, R-release,
-R-oldrel-1), macOS (R-release) and Windows (R-release). Windows skips
-the Unix-only comparison of parallel and sequential batch processing.
+R-oldrel-1), macOS (R-release) and Windows (R-release and R-devel).
+Windows skips three tests of Unix-only parallel batch processing.
 
 ## Notes
 
-* `robustbase` is a Suggests dependency used only by the optional
-  `cov_estimator = "mcd"` code path; it is guarded with `requireNamespace()`.
+* The optional MCD estimator and partial eigensolver use `robustbase`
+  and `RSpectra`, respectively. Both check availability before use.
+* The installed examples for `recipes` and `mlr3pipelines` use optional
+  dependencies listed in Suggests. The corresponding tests run when
+  the required frameworks are available.

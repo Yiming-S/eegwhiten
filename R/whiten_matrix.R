@@ -146,16 +146,32 @@ whiten_matrix <- function(X, center = TRUE,
   )
 }
 
+# Catch errors at the individual input, before mclapply can label the
+# worker's entire group of jobs as failed. Send only the message to the parent.
+.batch_input <- function(i, expr, defer = FALSE) {
+  tryCatch(expr, error = function(e) {
+    failure <- simpleError(sprintf("X_list[[%d]]: %s", i, conditionMessage(e)))
+    if (defer) return(failure)
+    stop(failure)
+  })
+}
+
 #' Batch whitening for a list of EEG matrices
 #'
-#' Each matrix in \code{X_list} is whitened independently using
-#' \code{whiten_matrix}. For proper train/test usage, fit a model
-#' on training data with \code{whiten_model()} and call
-#' \code{predict()} on test data instead of using this function.
+#' Fit separate transforms, reuse the first fit across matrices, align to
+#' a shared covariance or recenter each domain. For train/test evaluation,
+#' use \code{mode = "shared_model"} with the training matrix first, or fit
+#' \code{\link{whiten_model}} on training data and call \code{predict()}.
 #'
-#' @param X_list List of numeric matrices, each [n_trials x n_channels].
-#' @param center Logical; whether to subtract the column means in each matrix.
-#' @param method Whitening method; one of \code{"SVD"}, \code{"ZCA"},
+#' @param X_list Nonempty list of numeric matrices with observations in
+#'   rows and channels in columns. In \code{"ea"} mode the list may instead
+#'   contain square channel covariance matrices. Shared models and EA
+#'   require matching channels across matrices.
+#' @param center Logical. Subtract column means before transforming raw
+#'   data. Shared models reuse the first matrix's means. Other modes use
+#'   each matrix's own means. Ignored for precomputed covariances.
+#' @param method Whitening method for independent and shared models.
+#'   One of \code{"SVD"}, \code{"ZCA"},
 #'   \code{"ZCA-cor"}, \code{"PCA"}, \code{"PCA-cor"}, \code{"Cholesky"}.
 #'   Underscore aliases \code{"ZCA_cor"} and \code{"PCA_cor"} are also accepted.
 #' @param n_comp Integer (optional); number of components to keep for
@@ -177,10 +193,10 @@ whiten_matrix <- function(X, center = TRUE,
 #'   \code{"omit"} (drop offending rows). Applied for the
 #'   \code{"independent"}, \code{"shared_model"}, and \code{"recenter"} modes;
 #'   for \code{mode = "ea"} pre-clean the inputs instead.
-#' @param sample_weight Optional sample weights.
-#'   For a single matrix, provide one numeric vector.
-#'   For multiple matrices in \code{mode = "independent"}, provide a list
-#'   with one vector per matrix.
+#' @param sample_weight Optional nonnegative observation weights. Supply
+#'   one vector for a single fit or a list with one entry per input.
+#'   Shared models use only the first matrix's weights. EA and recentering
+#'   ignore weights with a warning.
 #' @param cov_estimator For independent or shared models, one of
 #'   \code{"empirical"}, \code{"mcd"}, \code{"tyler"} or
 #'   \code{"regularized_tyler"}. The last option requires \code{center = TRUE},
@@ -192,16 +208,13 @@ whiten_matrix <- function(X, center = TRUE,
 #'   for iterative eigensolvers.
 #' @param sign_reference Optional reference vectors used for stable component
 #'   sign orientation in \code{"PCA"}, \code{"PCA-cor"}, and \code{"SVD"}.
-#' @param shared_model Logical; if \code{TRUE}, fit one model on the first
-#'   matrix and apply it to all matrices in \code{X_list}. If \code{FALSE},
-#'   each matrix is whitened independently.
+#' @param shared_model Deprecated logical flag. Use \code{mode = "shared_model"}.
 #' @param mode Batch whitening strategy:
 #'   \code{"independent"} (fit each matrix separately),
 #'   \code{"shared_model"} (fit once on first matrix),
 #'   \code{"ea"} (Euclidean Alignment with a single global reference covariance),
-#'   or \code{"recenter"} (per-domain recentering: align each matrix by its own
-#'   covariance so every domain is whitened to the identity; see
-#'   \code{\link{recenter}}).
+#'   or \code{"recenter"} (fit a separate covariance reference to each raw
+#'   matrix using \code{\link{recenter}}).
 #' @param ea_mean Mean type used in \code{"ea"} mode; one of
 #'   \code{"riemann"}, \code{"logeuclid"}, or \code{"euclid"}.
 #' @param ea_input Input interpretation in \code{"ea"} mode; one of
@@ -210,19 +223,48 @@ whiten_matrix <- function(X, center = TRUE,
 #' @param ea_max_iter Maximum iterations for Riemannian mean in \code{"ea"} mode.
 #' @param ea_trim Fraction excluded from the reference mean in \code{"ea"}
 #'   mode. All matrices are transformed. See \code{\link{spd_mean}}.
-#' @param parallel Logical; if \code{TRUE}, use multicore processing for
-#'   per-matrix operations on Unix-like systems.
-#' @param n_cores Integer; number of worker processes when
-#'   \code{parallel = TRUE}.
+#' @param parallel Logical. Use forked workers for per-matrix operations
+#'   on Unix-like systems. Other platforms warn and run sequentially.
+#' @param n_cores Positive integer giving the maximum number of workers.
+#'   A single worker or a single input uses sequential processing.
 #'
-#' @details In \code{"ea"} and \code{"recenter"} modes, shrinkage affects
+#' @details The method, component selection, covariance estimator, Tyler
+#'   controls, eigensolver settings and sign reference apply only to
+#'   independent and shared whitening models.
+#'
+#'   In \code{"ea"} and \code{"recenter"} modes, shrinkage affects
 #'   reference estimation only. In \code{"ea"} mode it precedes trimming.
 #'   The fitted transform is applied to the original signals or covariances.
+#'   EA fits its common reference on the whole list. For a training-only
+#'   reference, use \code{\link{euclidean_alignment}} on the training
+#'   matrices and apply its model to held-out data with \code{predict()}.
 #'
-#' @return A list of results as returned by \code{whiten_matrix()}. In
-#'   \code{"ea"} and \code{"recenter"} modes each entry reports the
-#'   actual \code{lambda}, \code{lambda_method} (\code{NA} for numeric
-#'   intensities) and \code{shrink_target} for that matrix.
+#'   An error in an individual fit or prediction stops the batch.
+#'   Sequential and parallel processing report the first failing input
+#'   in list order with its index and the original error message. No
+#'   partial list is returned. Errors in a shared reference can concern
+#'   the entire batch.
+#'
+#' @return A list in input order, preserving input names. Each entry has
+#'   the transformed matrix \code{Z}, original row indices \code{kept_rows},
+#'   transform \code{W}, centering vector \code{center}, \code{method},
+#'   \code{lambda}, \code{lambda_method} and the following mode-specific
+#'   fields:
+#'   \describe{
+#'     \item{\code{independent}}{The result of \code{\link{whiten_matrix}}
+#'       for that input, including its own fitted \code{model}.}
+#'     \item{\code{shared_model}}{The same fields, with a single
+#'       \code{whiten_model} fitted to the first input and reused in each
+#'       entry. The model is also stored in the list's \code{model} attribute.}
+#'     \item{\code{ea}}{A shared \code{ea_model} in each entry and in the
+#'       \code{model} attribute. With covariance input, \code{Z} is an
+#'       aligned covariance and \code{center} is \code{NULL}.}
+#'     \item{\code{recenter}}{A separate reference transform for each
+#'       matrix. The \code{model} field is \code{NULL}.}
+#'   }
+#'   EA and recentering also report \code{shrink_target}. They use
+#'   \code{NULL} for \code{n_comp} and \code{var_threshold} and
+#'   \code{NA} for \code{explained_var}.
 #'
 #' @seealso \code{\link{whiten_matrix}}, \code{\link{whiten_model}},
 #'   \code{\link{euclidean_alignment}} for direct EA access.
@@ -288,20 +330,36 @@ whiten_batch <- function(X_list, center = TRUE,
   if (!is.logical(parallel) || length(parallel) != 1L || is.na(parallel)) {
     stop("parallel must be TRUE or FALSE.")
   }
-  if (!is.numeric(n_cores) || length(n_cores) != 1L || !is.finite(n_cores) || n_cores < 1) {
+  if (!is.numeric(n_cores) || length(n_cores) != 1L || !is.null(dim(n_cores)) ||
+      !is.finite(n_cores) || n_cores < 1 || n_cores > .Machine$integer.max ||
+      n_cores != floor(n_cores)) {
     stop("n_cores must be a positive integer.")
   }
-  n_cores <- as.integer(n_cores)
+  n_cores <- min(as.integer(n_cores), length(X_list))
   if (parallel && .Platform$OS.type != "unix") {
     warning("parallel = TRUE is only supported on Unix-like systems; falling back to sequential processing.")
     parallel <- FALSE
   }
 
-  apply_list <- function(data, fun) {
-    if (!parallel || n_cores <= 1L || length(data) <= 1L) {
-      return(lapply(data, fun))
+  apply_list <- function(fun) {
+    indices <- seq_along(X_list)
+    if (!parallel || n_cores <= 1L) {
+      out <- lapply(indices, function(i) .batch_input(i, fun(i)))
+    } else {
+      out <- parallel::mclapply(indices, function(i) .batch_input(i, fun(i), defer = TRUE),
+                                mc.cores = n_cores)
+      for (i in indices) {
+        value <- out[[i]]
+        if (inherits(value, "error")) stop(value)
+        # mclapply can return NULL or a try-error if a worker itself fails.
+        if (is.null(value) || inherits(value, "try-error")) {
+          detail <- if (is.null(value)) "worker returned no result" else as.character(value)
+          stop(sprintf("X_list[[%d]]: %s", i, detail), call. = FALSE)
+        }
+      }
     }
-    parallel::mclapply(data, fun, mc.cores = n_cores)
+    names(out) <- names(X_list)
+    out
   }
 
   resolve_weights <- function(w_arg, mats, mode) {
@@ -314,7 +372,7 @@ whiten_batch <- function(X_list, center = TRUE,
         stop("When sample_weight is a list, it must have the same length as X_list.")
       }
       for (i in seq_len(n_list)) {
-        out[i] <- list(.validate_sample_weight(w_arg[[i]], nrow(mats[[i]]), allow_null = TRUE))
+        out[i] <- list(.batch_input(i, .validate_sample_weight(w_arg[[i]], nrow(mats[[i]]))))
       }
       return(out)
     }
@@ -324,7 +382,8 @@ whiten_batch <- function(X_list, center = TRUE,
     }
 
     if (n_list == 1L || identical(mode, "shared_model")) {
-      out[[1L]] <- .validate_sample_weight(w_arg, nrow(mats[[1L]]), allow_null = FALSE)
+      out[[1L]] <- .batch_input(1L, .validate_sample_weight(w_arg, nrow(mats[[1L]]),
+                                                         allow_null = FALSE))
       return(out)
     }
 
@@ -347,8 +406,8 @@ whiten_batch <- function(X_list, center = TRUE,
     if (any(vapply(weight_list, Negate(is.null), logical(1)))) {
       warning("sample_weight is ignored when mode = 'recenter'.")
     }
-    out <- apply_list(X_list, function(X) {
-      input <- .prepare_whiten_rows(X, NULL, na_action)
+    out <- apply_list(function(i) {
+      input <- .prepare_whiten_rows(X_list[[i]], NULL, na_action)
       rc <- recenter(input$X, center = center, lambda = lambda,
                      lambda_method = lambda_method, shrink_target = shrink_target)
       list(
@@ -374,7 +433,7 @@ whiten_batch <- function(X_list, center = TRUE,
     if (any(vapply(weight_list, Negate(is.null), logical(1)))) {
       warning("sample_weight is ignored when mode = 'ea'.")
     }
-    ea <- euclidean_alignment(
+    ea <- tryCatch(euclidean_alignment(
       X_list,
       input = ea_input,
       mean_method = ea_mean,
@@ -385,9 +444,19 @@ whiten_batch <- function(X_list, center = TRUE,
       lambda = lambda,
       lambda_method = lambda_method,
       shrink_target = shrink_target
-    )
+    ), error = function(e) {
+      # EA validates all matrices together. Identify a malformed input on
+      # failure without scanning the full data twice on successful calls.
+      for (i in seq_along(X_list)) {
+        x <- X_list[[i]]
+        if (!is.matrix(x) || !is.numeric(x) || any(!is.finite(x))) {
+          .batch_input(i, stop(e))
+        }
+      }
+      stop(e)
+    })
     
-    out <- apply_list(seq_along(ea$aligned), function(i) {
+    out <- apply_list(function(i) {
       Z <- ea$aligned[[i]]
       list(
         Z = Z,
@@ -412,7 +481,7 @@ whiten_batch <- function(X_list, center = TRUE,
   }
   
   if (mode == "shared_model") {
-    model <- whiten_model(
+    model <- .batch_input(1L, whiten_model(
       X_list[[1L]],
       center = center,
       method = method,
@@ -430,9 +499,9 @@ whiten_batch <- function(X_list, center = TRUE,
       eig_method = eig_method,
       fast = fast,
       sign_reference = sign_reference
-    )
+    ))
 
-    out <- apply_list(seq_along(X_list), function(i) {
+    out <- apply_list(function(i) {
       X <- X_list[[i]]
       if (i == 1L) {
         kept <- model$kept_rows
@@ -458,14 +527,12 @@ whiten_batch <- function(X_list, center = TRUE,
       )
     })
     
-    names(out) <- names(X_list)
     attr(out, "shared_model") <- TRUE
     attr(out, "model") <- model
     return(out)
   }
   
   apply_list(
-    seq_along(X_list),
     function(i) {
       whiten_matrix(
         X_list[[i]],

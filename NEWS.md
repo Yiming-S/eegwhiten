@@ -1,5 +1,14 @@
 # eegwhiten 1.1.0
 
+* `whiten_batch()` identifies the first failing matrix by its input index
+  in both sequential and parallel runs. It checks that `n_cores` is a
+  positive integer and preserves names on successful batches.
+* `auto_tune_whitening(seed = ...)` restores the caller's random number
+  state on both success and error. This uses `withr`, now a runtime
+  dependency. Base and full automatic eigendecompositions avoid loading
+  the optional `RSpectra` package.
+* Both optional modeling interfaces now check their prerequisites when
+  sourced. Their regression tests cover training and held-out data.
 * `ZCA()` returns the symmetric covariance square root as `Phi` and its
   row-standardized correlations as `Psi`. Whitening diagnostics report
   numerical rank and a log determinant of `-Inf` for singular outputs.
