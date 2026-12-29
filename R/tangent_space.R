@@ -24,37 +24,65 @@
   stop("covs must be a list of matrices or a 3D array [n, p, p].")
 }
 
-# Use an explicit reference's channel order, or the first named covariance.
-.prepare_covs <- function(covs, expected = NULL, require_pd = TRUE, eps = NULL) {
+# Keep one error handler for the batch. On failure, report the minimum
+# eigenvalue of the offending matrix using the usual diagnostic.
+.check_cov_cholesky <- function(covs) {
+  tryCatch({
+    for (C in covs) chol(C)
+  }, error = function(e) {
+    .check_symmetric_pd(C, require_pd = TRUE, return_eigen = FALSE)
+    stop(e)
+  })
+  invisible(NULL)
+}
+
+# For fitting, use the first named covariance unless a reference is supplied.
+# EA prediction matches each trial to the model independently. In particular
+# a model fitted without labels must not infer them from another test trial.
+.prepare_covs <- function(covs, expected = NULL, require_pd = TRUE, eps = NULL,
+                          predict_p = NULL, auto_checked = FALSE,
+                          finite_error = "Each covariance must be a finite numeric matrix.") {
   cov_list <- .as_cov_list(covs)
   if (!length(cov_list)) stop("No covariance matrices provided.")
-  p <- ncol(cov_list[[1]])
+  p <- ncol(cov_list[[1L]])
+  matched <- NULL
   for (i in seq_along(cov_list)) {
     C <- cov_list[[i]]
-    if (!is.matrix(C) || !is.numeric(C) || any(!is.finite(C))) {
-      stop("Each covariance must be a finite numeric matrix.")
+    if (!auto_checked && (!is.matrix(C) || !is.numeric(C))) stop(finite_error)
+    # The per-trial scale also detects NA, NaN and either infinity.
+    scale <- if (length(C)) max(abs(C)) else 0
+    if (!is.finite(scale)) stop(finite_error)
+    d <- dim(C)
+    if (!is.null(predict_p) && (d[1L] != predict_p || d[2L] != predict_p)) {
+      stop(sprintf("Covariance matrix must be %d x %d.", predict_p, predict_p))
     }
-    if (!ncol(C) || nrow(C) != ncol(C)) stop("Each covariance must be nonempty and square.")
-    if (ncol(C) != p) stop("All covariances must share the same dimension.")
+    if (!d[2L] || d[1L] != d[2L]) stop("Each covariance must be nonempty and square.")
+    if (d[2L] != p) stop("All covariances must share the same dimension.")
     if (!is.null(expected) && p != length(expected)) {
       stop(sprintf("Expected covariance dimension %d, got %d.", length(expected), p))
     }
-    C <- .align_cov_channels(C, expected)
-    if (is.null(expected)) expected <- colnames(C)
-    if (max(abs(C - t(C))) > 1e-8 * max(abs(C))) {
-      stop("Each covariance must be symmetric.")
+    # Reuse a validated pair of axes only when both match exactly.
+    if (!is.null(dimnames(C)) && !identical(dimnames(C), matched)) {
+      C <- .align_cov_channels(C, expected)
+      if (is.null(expected) && is.null(predict_p)) expected <- colnames(C)
+      matched <- dimnames(C)
     }
-    C <- .symmetrize(C)
-    # Subspace fitting checks semidefiniteness explicitly before projection.
-    if (require_pd) {
-      if (is.null(eps)) {
-        .check_symmetric_pd(C, require_pd = TRUE, return_eigen = FALSE)
-      } else {
-        .spd_eigen(C, eps, only.values = TRUE)
+    Ct <- t(C)
+    # Automatic EA detection has already checked symmetry, but the
+    # skew within tolerance still needs to be averaged out.
+    skew <- if (auto_checked) NULL else max(abs(C - Ct))
+    if (!auto_checked && skew > 1e-8 * scale) stop("Each covariance must be symmetric.")
+    overflow_risk <- is.integer(C) || scale > .Machine$double.xmax / 2
+    if (auto_checked || skew != 0 || overflow_risk || is.object(C)) {
+      C <- (C + Ct) / 2
+      if ((overflow_risk || is.object(C)) && require_pd && is.null(eps) && !all(is.finite(C))) {
+        stop("Sigma must contain only finite values.")
       }
     }
+    if (require_pd && !is.null(eps)) .spd_eigen(C, eps, only.values = TRUE)
     cov_list[[i]] <- C
   }
+  if (require_pd && is.null(eps)) .check_cov_cholesky(cov_list)
   if (!is.null(expected)) {
     for (i in seq_along(cov_list)) {
       if (is.null(colnames(cov_list[[i]]))) dimnames(cov_list[[i]]) <- list(expected, expected)

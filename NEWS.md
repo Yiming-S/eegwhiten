@@ -1,5 +1,8 @@
 # eegwhiten 1.1.0
 
+* `euclidean_alignment()`, `predict()` for EA models and `inverse_ea()`
+  accept covariance arrays indexed by trial, row and column. EA checks
+  covariance batches once and reuses the same transform across trials.
 * `whiten_batch()` identifies the first failing matrix by its input index
   in both sequential and parallel runs. It checks that `n_cores` is a
   positive integer and preserves names on successful batches.

@@ -317,6 +317,20 @@ Z1 <- predict(ea$model, X_list[[1]])
 X1_back <- inverse_ea(ea$model, Z1, center = ea$centers[[1]])
 ```
 
+For precomputed covariances, pass a list or a three-dimensional array
+indexed by trial, channel and channel. Array inputs return aligned arrays.
+The fitted covariances remain a list. Each trial is checked separately.
+Keep existing lists in list form to avoid conversion.
+
+```r
+C <- array(0, c(2, 2, 2))
+C[1, , ] <- diag(c(2, 3))
+C[2, , ] <- diag(c(4, 1))
+ea <- euclidean_alignment(C, input = "cov", mean_method = "euclid")
+Z <- predict(ea$model, C)
+stopifnot(isTRUE(all.equal(inverse_ea(ea$model, Z), C)))
+```
+
 ### Cross-session recentering (per-domain alignment)
 
 `recenter()` maps each session's covariance to the identity using a separate

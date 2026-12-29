@@ -19,9 +19,11 @@ euclidean_alignment(
 )
 }
 \arguments{
-\item{X_list}{List of numeric matrices. Each element is either:
-raw data \code{[n_samples x n_channels]} or
-covariance \code{[n_channels x n_channels]}.}
+\item{X_list}{List of numeric raw data matrices
+\code{[n_samples x n_channels]} or covariance matrices
+\code{[n_channels x n_channels]}. Covariances can also be supplied as
+an array \code{[n_trials, n_channels, n_channels]} with \code{input = "cov"}
+or \code{"auto"}. Each slice must pass the same checks as a list element.}
 
 \item{input}{Input interpretation:
 \code{"auto"}, \code{"raw"}, or \code{"cov"}. Automatic detection
@@ -61,10 +63,11 @@ shrinkage toward the diagonal uses the Schaefer-Strimmer estimator.}
 }
 \value{
 A list with:
-  \item{aligned}{Aligned matrices.}
+  \item{aligned}{Aligned matrices in the input format. Array input preserves
+    the trial dimension and its labels, including for a single trial.}
   \item{W}{Global alignment matrix \code{C_ref^{-1/2}}.}
   \item{reference_cov}{Reference covariance matrix \code{C_ref}.}
-  \item{covariances}{Covariances after any shrinkage, used to estimate \code{C_ref}.}
+  \item{covariances}{List of covariances after any shrinkage, used to estimate \code{C_ref}.}
   \item{centers}{List of per-matrix centering vectors actually subtracted
     (column means when \code{center = TRUE}, zeros otherwise; \code{NULL}
     entries for covariance input).}
@@ -79,7 +82,7 @@ A list with:
     All input matrices are aligned regardless of trimming.}
 }
 \description{
-Aligns a list of raw EEG matrices or covariance matrices to a global
+Aligns raw EEG matrices or covariance matrices to a global
 reference covariance. This avoids per-matrix independent whitening,
 which can distort between-session/class covariance structure.
 }
@@ -97,6 +100,13 @@ ea <- euclidean_alignment(list(X1, X2), input = "raw",
                           mean_method = "logeuclid")
 str(ea$aligned)
 
+C <- array(0, c(2, 6, 6))
+C[1, , ] <- cov(X1)
+C[2, , ] <- cov(X2)
+fit <- euclidean_alignment(C, input = "cov", mean_method = "euclid")
+Z <- predict(fit$model, C)
+stopifnot(isTRUE(all.equal(inverse_ea(fit$model, Z), C)))
+
 }
 \references{
 He, H., and Wu, D. (2020). Transfer learning for brain-computer interfaces:
@@ -107,7 +117,7 @@ Engineering, 67(2), 399-410. \doi{10.1109/TBME.2019.2913914}
 \code{\link{predict.ea_model}}, \code{\link{inverse_ea}},
   \code{\link{whiten_batch}} with \code{mode = "ea"}.
 
-Other alignment: 
+Other alignment:
 \code{\link{barycenter_whitener}()},
 \code{\link{recenter}()},
 \code{\link{whiten_relative}()}

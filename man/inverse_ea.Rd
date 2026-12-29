@@ -9,7 +9,8 @@ inverse_ea(model, Z, center = NULL)
 \arguments{
 \item{model}{An \code{ea_model} object.}
 
-\item{Z}{An aligned matrix (or list of aligned matrices).}
+\item{Z}{An aligned matrix or list of aligned matrices. Covariance models
+also accept an aligned array \code{[n_trials, n_channels, n_channels]}.}
 
 \item{center}{Optional vector of means to add back for raw data, or one
 vector per matrix in a list. Use the means of the actual data passed to
@@ -17,7 +18,7 @@ vector per matrix in a list. Use the means of the actual data passed to
 Omitting this argument returns the centered signal when centering was used.}
 }
 \value{
-Matrix (or list of matrices) mapped back from EA-aligned space.
+Reconstructed data in the same format as the input matrix, list or array.
 }
 \description{
 Inverse Transform for EA-Aligned Data
@@ -39,7 +40,7 @@ X_list_rec <- inverse_ea(ea$model, ea$aligned, center = ea$centers)
 \seealso{
 \code{\link{euclidean_alignment}}, \code{\link{predict.ea_model}}
 
-Other inverse transforms: 
+Other inverse transforms:
 \code{\link{unwhiten}()},
 \code{\link{unwhiten_fast}()},
 \code{\link{unwhiten_tensor}()}

@@ -6,7 +6,12 @@
                  nrow(basis), ncol(inputs[[1L]])))
   }
   if (is.array(covs) && length(dim(covs)) == 3L) names(inputs) <- dimnames(covs)[[1L]]
-  thresholds <- vapply(seq_along(inputs), function(i) {
+  list(covs = inputs, thresholds = .psd_thresholds(inputs, eps))
+}
+
+# Use the same per-matrix tolerance for projection and for EA shrinkage.
+.psd_thresholds <- function(inputs, eps) {
+  vapply(seq_along(inputs), function(i) {
     eig <- eigen(inputs[[i]], symmetric = TRUE, only.values = TRUE)$values
     cutoff <- eps * max(eig)
     if (min(eig) < -cutoff) {
@@ -15,7 +20,6 @@
     }
     cutoff
   }, numeric(1))
-  list(covs = inputs, thresholds = thresholds)
 }
 
 # Measure the retained signal against the original matrix, even at rank one.

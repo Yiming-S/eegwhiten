@@ -10,8 +10,9 @@
 \item{object}{An \code{ea_model} object returned by
 \code{euclidean_alignment()}.}
 
-\item{newdata}{A numeric matrix or a list of numeric matrices. Named
-channels are matched to the fitted order when both sides have names.
+\item{newdata}{A numeric matrix or a list of numeric matrices. Covariance
+models also accept an array \code{[n_trials, n_channels, n_channels]}.
+Named channels are matched to the fitted order when both sides have names.
 With raw input and \code{center = TRUE}, each matrix must have at least
 two rows. Its own column means are subtracted before transformation.
 For one sample at a time, fit with \code{center = FALSE} and handle
@@ -21,7 +22,7 @@ without repeating the shrinkage used to estimate the reference.}
 \item{...}{Unused.}
 }
 \value{
-Aligned matrix or list of aligned matrices.
+Aligned data in the same format as the input matrix, list or array.
 }
 \description{
 Apply an EA Model to New Data

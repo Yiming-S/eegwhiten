@@ -39,25 +39,92 @@
 
 # A positive shrinkage intensity can rescue a singular covariance. Reject
 # indefinite inputs before shrinkage can mask them, even for lambda = 1.
-.alignment_cov_inputs <- function(covs, lambda, eps, expected = NULL) {
+.alignment_cov_inputs <- function(covs, lambda, eps, expected = NULL,
+                                  predict_p = NULL, auto_checked = FALSE,
+                                  finite_error = "Each covariance must be a finite numeric matrix.") {
   if (is.character(lambda)) {
     stop("lambda = 'auto' requires raw samples. Use a numeric lambda for a supplied covariance or reference.")
   }
-  if (!any(lambda > 0)) return(.prepare_covs(covs, expected))
-  validated <- .subspace_inputs(covs, min(eps, 1e-12))$covs
-  if (is.null(expected)) return(validated)
-  lapply(validated, .align_cov_channels, expected = expected)
+  shrink <- any(lambda > 0)
+  # Check the original spectrum before changing basis for a named model.
+  inputs <- .prepare_covs(covs, if (!shrink) expected, require_pd = !shrink,
+                          predict_p = predict_p, auto_checked = auto_checked,
+                          finite_error = finite_error)
+  if (shrink) {
+    .psd_thresholds(inputs, min(eps, 1e-12))
+    if (!is.null(expected)) inputs <- lapply(inputs, .align_cov_channels, expected = expected)
+  }
+  inputs
+}
+
+# Use the same trial-first covariance layout as tangent_space().
+.ea_cov_slices <- function(x) {
+  d <- dim(x)
+  if (!is.numeric(x) || any(d == 0L) || d[2L] != d[3L]) {
+    stop("A 3D covariance array must be numeric with nonempty shape [n, p, p].")
+  }
+  if (d[2L] == 1L) {
+    out <- .as_cov_list(x)
+  } else {
+    out <- lapply(seq_len(d[1L]), function(i) x[i, , ])
+  }
+  names(out) <- dimnames(x)[[1L]]
+  out
+}
+
+# For list callers keep each matrix in place. Array callers use two block
+# products: [p, n*p] for the left factor and [n*p, p] for the right factor.
+.ea_transform <- function(covs, W, as_array) {
+  Wt <- t(W)
+  n <- length(covs)
+  if (!as_array) {
+    out <- vector("list", n)
+    names(out) <- names(covs)
+    for (i in seq_along(covs)) out[[i]] <- Wt %*% covs[[i]] %*% W
+    return(out)
+  }
+  p <- ncol(W)
+  block <- unlist(covs, use.names = FALSE)
+  dim(block) <- c(p, n * p)
+  left <- Wt %*% block
+  dim(left) <- c(p, p, n)
+  rows <- aperm(left, c(3L, 1L, 2L))
+  dim(rows) <- c(n * p, p)
+  out <- rows %*% W
+  dim(out) <- c(n, p, p)
+  if (!is.null(names(covs)) || !is.null(colnames(W))) {
+    dimnames(out) <- list(names(covs), colnames(W), colnames(W))
+  }
+  out
+}
+
+# Inputs have already been symmetrized. Only the diagonal needs a target.
+.ea_shrink_covs <- function(covs, lambda, target) {
+  if (lambda == 0) return(covs)
+  p <- ncol(covs[[1L]])
+  idx <- seq.int(1, p * p, by = p + 1)
+  identity <- target == "identity"
+  for (i in seq_along(covs)) {
+    C <- covs[[i]]
+    diagonal <- C[idx]
+    C <- (1 - lambda) * C
+    C[idx] <- if (identity) C[idx] + lambda * mean(diagonal) else diagonal
+    covs[[i]] <- C
+  }
+  covs
 }
 
 #' Euclidean Alignment for EEG Matrices
 #'
-#' Aligns a list of raw EEG matrices or covariance matrices to a global
+#' Aligns raw EEG matrices or covariance matrices to a global
 #' reference covariance. This avoids per-matrix independent whitening,
 #' which can distort between-session/class covariance structure.
 #'
-#' @param X_list List of numeric matrices. Each element is either:
-#'   raw data \code{[n_samples x n_channels]} or
-#'   covariance \code{[n_channels x n_channels]}.
+#' @param X_list List of numeric raw data matrices
+#'   \code{[n_samples x n_channels]} or covariance matrices
+#'   \code{[n_channels x n_channels]}. Covariances can also be supplied as
+#'   an array \code{[n_trials, n_channels, n_channels]} with \code{input = "cov"}
+#'   or \code{"auto"}. Each slice must pass the same checks as a list element.
 #' @param input Input interpretation:
 #'   \code{"auto"}, \code{"raw"}, or \code{"cov"}. Automatic detection
 #'   treats square symmetric matrices as covariances after matching named
@@ -90,10 +157,11 @@
 #'   transformation as the training data.
 #'
 #' @return A list with:
-#'   \item{aligned}{Aligned matrices.}
+#'   \item{aligned}{Aligned matrices in the input format. Array input preserves
+#'     the trial dimension and its labels, including for a single trial.}
 #'   \item{W}{Global alignment matrix \code{C_ref^{-1/2}}.}
 #'   \item{reference_cov}{Reference covariance matrix \code{C_ref}.}
-#'   \item{covariances}{Covariances after any shrinkage, used to estimate \code{C_ref}.}
+#'   \item{covariances}{List of covariances after any shrinkage, used to estimate \code{C_ref}.}
 #'   \item{centers}{List of per-matrix centering vectors actually subtracted
 #'     (column means when \code{center = TRUE}, zeros otherwise; \code{NULL}
 #'     entries for covariance input).}
@@ -124,6 +192,13 @@
 #'                           mean_method = "logeuclid")
 #' str(ea$aligned)
 #'
+#' C <- array(0, c(2, 6, 6))
+#' C[1, , ] <- cov(X1)
+#' C[2, , ] <- cov(X2)
+#' fit <- euclidean_alignment(C, input = "cov", mean_method = "euclid")
+#' Z <- predict(fit$model, C)
+#' stopifnot(isTRUE(all.equal(inverse_ea(fit$model, Z), C)))
+#'
 #' @export
 euclidean_alignment <- function(X_list,
                                 input = c("auto", "raw", "cov"),
@@ -143,6 +218,12 @@ euclidean_alignment <- function(X_list,
   shrink_target <- match.arg(shrink_target)
   method <- .alignment_lambda_method(lambda, lambda_method, shrink_target)
 
+  as_array <- !is.list(X_list) && length(dim(X_list)) == 3L
+  if (as_array) {
+    if (input == "raw") stop("For raw data, supply a list of matrices.")
+    X_list <- .ea_cov_slices(X_list)
+    input <- "cov"
+  }
   if (!is.list(X_list) || length(X_list) == 0L) {
     stop("X_list must be a non-empty list of matrices.")
   }
@@ -152,8 +233,10 @@ euclidean_alignment <- function(X_list,
   .check_mean_controls(tol, max_iter, eps)
   max_iter <- as.integer(max_iter)
 
-  ok_mat <- vapply(X_list, function(x) is.matrix(x) && is.numeric(x) && all(is.finite(x)), logical(1))
-  if (!all(ok_mat)) stop("All elements in X_list must be finite numeric matrices.")
+  if (input != "cov") {
+    ok_mat <- vapply(X_list, function(x) is.matrix(x) && is.numeric(x) && all(is.finite(x)), logical(1))
+    if (!all(ok_mat)) stop("All elements in X_list must be finite numeric matrices.")
+  }
 
   # Auto-detect whether inputs look like covariance matrices
   if (input == "auto") {
@@ -190,8 +273,11 @@ euclidean_alignment <- function(X_list,
     covariances <- lapply(estimates, `[[`, "cov")
     intensities <- vapply(estimates, `[[`, numeric(1), "lambda")
   } else {
-    originals <- .alignment_cov_inputs(X_list, lambda, eps)
-    covariances <- lapply(originals, .shrink_cov, lambda = lambda, target = shrink_target)
+    originals <- .alignment_cov_inputs(
+      X_list, lambda, eps, auto_checked = input == "auto",
+      finite_error = "All elements in X_list must be finite numeric matrices."
+    )
+    covariances <- .ea_shrink_covs(originals, lambda, shrink_target)
     intensities <- rep(lambda, length(covariances))
     names(intensities) <- names(covariances)
     centers <- vector("list", length(covariances))
@@ -207,7 +293,7 @@ euclidean_alignment <- function(X_list,
       x_use %*% W_ref
     }, X_list, centers)
   } else {
-    lapply(originals, function(C) t(W_ref) %*% C %*% W_ref)
+    .ea_transform(originals, W_ref, as_array)
   }
 
   model <- structure(
@@ -424,8 +510,9 @@ summary.ea_model <- function(object, ...) {
 #'
 #' @param object An \code{ea_model} object returned by
 #'   \code{euclidean_alignment()}.
-#' @param newdata A numeric matrix or a list of numeric matrices. Named
-#'   channels are matched to the fitted order when both sides have names.
+#' @param newdata A numeric matrix or a list of numeric matrices. Covariance
+#'   models also accept an array \code{[n_trials, n_channels, n_channels]}.
+#'   Named channels are matched to the fitted order when both sides have names.
 #'   With raw input and \code{center = TRUE}, each matrix must have at least
 #'   two rows. Its own column means are subtracted before transformation.
 #'   For one sample at a time, fit with \code{center = FALSE} and handle
@@ -433,7 +520,7 @@ summary.ea_model <- function(object, ...) {
 #'   without repeating the shrinkage used to estimate the reference.
 #' @param ... Unused.
 #'
-#' @return Aligned matrix or list of aligned matrices.
+#' @return Aligned data in the same format as the input matrix, list or array.
 #'
 #' @seealso \code{\link{euclidean_alignment}}, \code{\link{inverse_ea}}
 #'
@@ -451,49 +538,62 @@ predict.ea_model <- function(object, newdata, ...) {
     stop("object must be an 'ea_model' object.")
   }
 
+  W <- object$W
+  p <- ncol(W)
+  channels <- colnames(W)
+  if (!identical(object$input_type, "raw")) {
+    as_array <- !is.list(newdata) && length(dim(newdata)) == 3L
+    single <- !as_array && !is.list(newdata)
+    if (as_array) {
+      newdata <- .ea_cov_slices(newdata)
+    } else if (single) {
+      newdata <- list(newdata)
+    } else if (!is.null(dim(newdata))) {
+      # Preserve the list semantics of lapply() for dimensioned lists.
+      newdata <- lapply(newdata, identity)
+    }
+    if (!length(newdata)) return(newdata)
+    covs <- .alignment_cov_inputs(
+      newdata, object$lambda, object$eps, channels, predict_p = p,
+      finite_error = "newdata must contain only finite numeric matrices."
+    )
+    out <- .ea_transform(covs, W, as_array)
+    if (single) return(out[[1L]])
+    return(out)
+  }
+
+  center <- isTRUE(object$center)
   apply_one <- function(x) {
     if (!is.matrix(x) || !is.numeric(x) || any(!is.finite(x))) {
       stop("newdata must contain only finite numeric matrices.")
     }
-
-    p <- ncol(object$W)
-    if (identical(object$input_type, "raw")) {
-      if (ncol(x) != p) {
-        stop(sprintf("Raw matrix must have %d columns.", p))
-      }
-      if (isTRUE(object$center) && nrow(x) < 2L) {
-        stop("EA with center = TRUE requires at least 2 rows in each raw matrix.")
-      }
-      x <- .align_channels(x, colnames(object$W))
-      x_use <- if (isTRUE(object$center)) .center_cols(x, colMeans(x)) else x
-      Z <- x_use %*% object$W
-      if (is.null(colnames(Z))) colnames(Z) <- colnames(x)
-      return(Z)
+    if (ncol(x) != p) {
+      stop(sprintf("Raw matrix must have %d columns.", p))
     }
-
-    if (nrow(x) != p || ncol(x) != p) {
-      stop(sprintf("Covariance matrix must be %d x %d.", p, p))
+    if (center && nrow(x) < 2L) {
+      stop("EA with center = TRUE requires at least 2 rows in each raw matrix.")
     }
-    x <- .alignment_cov_inputs(list(x), object$lambda, object$eps, colnames(object$W))[[1L]]
-    t(object$W) %*% x %*% object$W
+    x <- .align_channels(x, channels)
+    x_use <- if (center) .center_cols(x, colMeans(x)) else x
+    Z <- x_use %*% W
+    if (is.null(colnames(Z))) colnames(Z) <- colnames(x)
+    Z
   }
-
-  if (is.list(newdata)) {
-    return(lapply(newdata, apply_one))
-  }
+  if (is.list(newdata)) return(lapply(newdata, apply_one))
   apply_one(newdata)
 }
 
 #' Inverse Transform for EA-Aligned Data
 #'
 #' @param model An \code{ea_model} object.
-#' @param Z An aligned matrix (or list of aligned matrices).
+#' @param Z An aligned matrix or list of aligned matrices. Covariance models
+#'   also accept an aligned array \code{[n_trials, n_channels, n_channels]}.
 #' @param center Optional vector of means to add back for raw data, or one
 #'   vector per matrix in a list. Use the means of the actual data passed to
 #'   \code{predict()}, or \code{ea$centers} for the original aligned list.
 #'   Omitting this argument returns the centered signal when centering was used.
 #'
-#' @return Matrix (or list of matrices) mapped back from EA-aligned space.
+#' @return Reconstructed data in the same format as the input matrix, list or array.
 #'
 #' @details The deprecated argument order \code{inverse_ea(Z, model)} is still
 #'   accepted (with a warning) for backward compatibility.
@@ -517,6 +617,18 @@ inverse_ea <- function(model, Z, center = NULL) {
   Z <- io$data
 
   A <- .sqrtm_spd(model$reference_cov, eps = model$eps)
+  if (identical(model$input_type, "cov") && !is.list(Z) && length(dim(Z)) == 3L) {
+    covs <- .ea_cov_slices(Z)
+    if (is.list(center) && length(center) != length(covs)) {
+      stop("Provide one center vector for every matrix in Z.")
+    }
+    if (!all(is.finite(Z))) stop("Z must contain only finite numeric matrices.")
+    p <- ncol(A)
+    if (dim(Z)[2L] != p) stop(sprintf("Aligned covariance must be %d x %d.", p, p))
+    if (!is.null(dimnames(Z))) covs <- lapply(covs, .align_cov_channels, colnames(A), "Z")
+    x <- .ea_transform(covs, A, TRUE)
+    return((x + aperm(x, c(1L, 3L, 2L))) / 2)
+  }
 
   apply_one <- function(z, mu) {
     if (!is.matrix(z) || !is.numeric(z) || any(!is.finite(z))) {
