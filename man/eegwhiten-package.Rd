@@ -11,6 +11,7 @@ Whitening transforms (PCA, PCA on the correlation matrix, ZCA, ZCA on the correl
 \seealso{
 Useful links:
 \itemize{
+  \item \url{https://yiming-s.github.io/eegwhiten/}
   \item \url{https://github.com/Yiming-S/eegwhiten}
   \item Report bugs at \url{https://github.com/Yiming-S/eegwhiten/issues}
 }

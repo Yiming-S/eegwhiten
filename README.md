@@ -11,6 +11,10 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 <!-- badges: end -->
 
+[Documentation](https://yiming-s.github.io/eegwhiten/) ·
+[Tutorial](https://yiming-s.github.io/eegwhiten/articles/eegwhiten-intro.html) ·
+[Function reference](https://yiming-s.github.io/eegwhiten/reference/)
+
 Whitening transforms for EEG and multichannel signals using a model-based API:
 fit a whitening model once on training data, then apply the same transform to
 validation/test data. Rows are trials, epochs, or samples; columns are channels

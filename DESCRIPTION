@@ -18,7 +18,8 @@ Description:
     Riemannian tangent-space mapping with optional trimmed reference means,
     and generalized-eigenvalue ("relative") whitening.
 License: MIT + file LICENSE
-URL: https://github.com/Yiming-S/eegwhiten
+URL: https://yiming-s.github.io/eegwhiten/,
+    https://github.com/Yiming-S/eegwhiten
 BugReports: https://github.com/Yiming-S/eegwhiten/issues
 Encoding: UTF-8
 Depends: R (>= 3.6.0)
