@@ -11,7 +11,12 @@
 \code{euclidean_alignment()}.}
 
 \item{newdata}{A numeric matrix or a list of numeric matrices. Named
-channels are matched to the fitted order when both sides have names.}
+channels are matched to the fitted order when both sides have names.
+With raw input and \code{center = TRUE}, each matrix must have at least
+two rows. Its own column means are subtracted before transformation.
+For one sample at a time, fit with \code{center = FALSE} and handle
+centering separately. Covariance inputs are transformed directly,
+without repeating the shrinkage used to estimate the reference.}
 
 \item{...}{Unused.}
 }

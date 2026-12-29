@@ -49,10 +49,15 @@ Underscore aliases \code{"ZCA_cor"} and \code{"PCA_cor"} are also accepted.}
 threshold for automatic \code{n_comp} selection.}
 
 \item{lambda}{Numeric in [0, 1] or \code{"auto"}; covariance shrinkage
-strength.}
+strength. If omitted, \code{"ea"} and \code{"recenter"} use zero
+shrinkage for backward compatibility. In these modes, an explicit
+\code{"auto"} estimates shrinkage separately for each raw matrix.
+Supplied covariances require numeric shrinkage. Other modes default
+to automatic estimation.}
 
 \item{lambda_method}{Method used when \code{lambda = "auto"}.
-One of \code{"oas"} or \code{"lw"}.}
+One of \code{"oas"} or \code{"lw"} for the identity target.
+The diagonal target uses the Schaefer-Strimmer estimator.}
 
 \item{sample_weight}{Optional sample weights.
 For a single matrix, provide one numeric vector.
@@ -120,13 +125,21 @@ for \code{mode = "ea"} pre-clean the inputs instead.}
 mode. All matrices are transformed. See \code{\link{spd_mean}}.}
 }
 \value{
-A list of results as returned by \code{whiten_matrix()}.
+A list of results as returned by \code{whiten_matrix()}. In
+  \code{"ea"} and \code{"recenter"} modes each entry reports the
+  actual \code{lambda}, \code{lambda_method} (\code{NA} for numeric
+  intensities) and \code{shrink_target} for that matrix.
 }
 \description{
 Each matrix in \code{X_list} is whitened independently using
 \code{whiten_matrix}. For proper train/test usage, fit a model
 on training data with \code{whiten_model()} and call
 \code{predict()} on test data instead of using this function.
+}
+\details{
+In \code{"ea"} and \code{"recenter"} modes, shrinkage affects
+  reference estimation only. In \code{"ea"} mode it precedes trimming.
+  The fitted transform is applied to the original signals or covariances.
 }
 \examples{
 set.seed(1)

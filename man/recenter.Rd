@@ -4,7 +4,15 @@
 \alias{recenter}
 \title{Recenter a single EEG matrix to the identity}
 \usage{
-recenter(X, reference = NULL, center = TRUE, lambda = 0, eps = 1e-10)
+recenter(
+  X,
+  reference = NULL,
+  center = TRUE,
+  lambda = 0,
+  eps = 1e-10,
+  lambda_method = c("oas", "lw"),
+  shrink_target = c("identity", "diagonal")
+)
 }
 \arguments{
 \item{X}{Numeric matrix \code{[n_samples x n_channels]}.}
@@ -17,11 +25,20 @@ recenter(X, reference = NULL, center = TRUE, lambda = 0, eps = 1e-10)
 the covariance and before whitening. With \code{FALSE}, use the raw
 cross-product divided by \code{n - 1}.}
 
-\item{lambda}{Numeric in \code{[0, 1]}; optional shrinkage of the covariance
-toward a scaled identity for stability with short epochs.}
+\item{lambda}{Numeric shrinkage in \code{[0, 1]} (default zero), or
+\code{"auto"} when estimating the covariance from \code{X}. A supplied
+\code{reference} requires numeric shrinkage. Positive shrinkage can make
+a rank-deficient positive-semidefinite reference invertible.}
 
 \item{eps}{Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
 exceed \code{eps} times the largest for spectral transforms.}
+
+\item{lambda_method}{Automatic estimator for the scaled identity target,
+either \code{"oas"} or \code{"lw"}.}
+
+\item{shrink_target}{Shrink each covariance toward a scaled identity
+(\code{"identity"}) or its own diagonal (\code{"diagonal"}). Automatic
+shrinkage toward the diagonal uses the Schaefer-Strimmer estimator.}
 }
 \value{
 A list with:
@@ -29,6 +46,9 @@ A list with:
   \item{W}{Alignment matrix \code{reference^{-1/2}}.}
   \item{reference_cov}{Covariance that was mapped to the identity.}
   \item{center}{Column means subtracted (zeros if \code{center = FALSE}).}
+  \item{lambda}{Numeric intensity applied to the reference.}
+  \item{lambda_method}{Automatic estimator or \code{NA} for numeric intensity.}
+  \item{shrink_target}{Target used for shrinkage.}
 }
 \description{
 Whitens one data matrix by the inverse square root of its own covariance
@@ -44,6 +64,9 @@ Unlike \code{\link{euclidean_alignment}}, which applies a single shared
 transform built from the grand-mean covariance, \code{recenter} aligns each
 matrix by its own covariance, so each domain is individually whitened to the
 identity.
+
+With shrinkage, the transform maps the regularized reference to
+  identity. The empirical covariance of the output can differ from identity.
 }
 \examples{
 set.seed(1)

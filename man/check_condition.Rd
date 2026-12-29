@@ -18,6 +18,11 @@ Computes the condition number of the sample covariance matrix of
 \code{X}, defined as the ratio of the largest to smallest
 eigenvalue. High values indicate ill-conditioning.
 }
+\details{
+As in \code{\link{check_whitening}}, the numerical rank counts
+  eigenvalues greater than \code{1e-14} times the largest eigenvalue and
+  cannot exceed the number of rows minus one.
+}
 \examples{
 X <- matrix(rnorm(100 * 8), 100, 8)
 check_condition(X)

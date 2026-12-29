@@ -16,7 +16,7 @@ with R 4.4.2, HTML Tidy 5.8.0 and V8 8.0.1.
   that R could not verify the current time. I checked the archive separately
   and found no future timestamps.
 
-All 1,026 test expectations passed with no skips. Examples, vignette
+All 1,373 test expectations passed with no skips. Examples, vignette
 rebuilding and both the HTML and PDF manuals passed the strict check.
 
 ## Continuous integration

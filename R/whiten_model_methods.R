@@ -167,6 +167,10 @@ print.summary.whiten_model <- function(x, ...) {
   if (!is.null(x$diagnostics)) {
     cat("  whitening   : diag_mean=", signif(x$diagnostics$diag_mean, 4),
         ", offdiag_frob=", signif(x$diagnostics$offdiag_frob, 4), "\n", sep = "")
+    if (!is.null(x$diagnostics$rank)) {
+      cat("  rank        : ", x$diagnostics$rank, "/", x$diagnostics$dim,
+          ", logdet=", signif(x$diagnostics$logdet, 4), "\n", sep = "")
+    }
   }
 
   invisible(x)

@@ -2,6 +2,53 @@
 # Euclidean / Riemannian alignment for batch EEG matrices
 ############################################################
 
+# Compare the same channels on both axes before checking symmetry. Square
+# raw data can have sample IDs on the rows instead of channel names.
+.looks_like_covariance <- function(x) {
+  if (!ncol(x) || nrow(x) != ncol(x)) return(FALSE)
+  if (!is.null(rownames(x)) && !is.null(colnames(x)) &&
+      setequal(rownames(x), colnames(x))) {
+    x <- .align_cov_channels(x)
+  }
+  max(abs(x - t(x))) <= 1e-8 * max(abs(x))
+}
+
+.check_alignment_lambda <- function(lambda) {
+  if (!is.null(dim(lambda))) stop("lambda must be a scalar.")
+  .check_unit_interval(lambda, "lambda", allow_char_auto = TRUE)
+}
+
+.alignment_lambda_method <- function(lambda, method, target) {
+  if (!is.character(lambda)) return(NA_character_)
+  if (target == "diagonal") "ss" else method
+}
+
+# Xc has already been centered if requested. Match whiten_model's estimators
+# while keeping the n - 1 denominator used by both alignment interfaces.
+.raw_alignment_cov <- function(Xc, lambda, method, target) {
+  C <- crossprod(Xc) / (nrow(Xc) - 1)
+  if (is.character(lambda)) {
+    lambda <- switch(method,
+      oas = .lambda_oas_cov(C, nrow(Xc)),
+      lw = .lambda_lw(Xc),
+      ss = .lambda_ss(Xc)
+    )
+  }
+  list(cov = .shrink_cov(C, lambda, target), lambda = lambda)
+}
+
+# A positive shrinkage intensity can rescue a singular covariance. Reject
+# indefinite inputs before shrinkage can mask them, even for lambda = 1.
+.alignment_cov_inputs <- function(covs, lambda, eps, expected = NULL) {
+  if (is.character(lambda)) {
+    stop("lambda = 'auto' requires raw samples. Use a numeric lambda for a supplied covariance or reference.")
+  }
+  if (!any(lambda > 0)) return(.prepare_covs(covs, expected))
+  validated <- .subspace_inputs(covs, min(eps, 1e-12))$covs
+  if (is.null(expected)) return(validated)
+  lapply(validated, .align_cov_channels, expected = expected)
+}
+
 #' Euclidean Alignment for EEG Matrices
 #'
 #' Aligns a list of raw EEG matrices or covariance matrices to a global
@@ -12,7 +59,9 @@
 #'   raw data \code{[n_samples x n_channels]} or
 #'   covariance \code{[n_channels x n_channels]}.
 #' @param input Input interpretation:
-#'   \code{"auto"}, \code{"raw"}, or \code{"cov"}.
+#'   \code{"auto"}, \code{"raw"}, or \code{"cov"}. Automatic detection
+#'   treats square symmetric matrices as covariances after matching named
+#'   axes. Specify \code{"raw"} for symmetric raw observations.
 #' @param mean_method Reference covariance mean:
 #'   \code{"riemann"}, \code{"logeuclid"}, or \code{"euclid"}.
 #' @param center Logical; whether to center each raw matrix before covariance
@@ -24,18 +73,36 @@
 #' @inheritParams spd_mean
 #' @param eps Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
 #'   exceed \code{eps} times the largest for spectral transforms.
+#' @param lambda Shrinkage intensity in \code{[0, 1]} (default zero), or
+#'   \code{"auto"} for a separate estimate from each raw matrix. Covariance
+#'   inputs require a numeric intensity. Positive shrinkage allows
+#'   positive-semidefinite inputs when the resulting reference and all
+#'   matrices used in spectral transforms are positive-definite.
+#' @param lambda_method Automatic estimator for the scaled identity target,
+#'   either \code{"oas"} or \code{"lw"}.
+#' @param shrink_target Shrink each covariance toward a scaled identity
+#'   (\code{"identity"}) or its own diagonal (\code{"diagonal"}). Automatic
+#'   shrinkage toward the diagonal uses the Schaefer-Strimmer estimator.
+#'
+#' @details Shrinkage precedes trimming and estimation of the shared
+#'   reference. The fitted transform is applied to the original signals or
+#'   covariances, so \code{predict()} and \code{inverse_ea()} use the same
+#'   transformation as the training data.
 #'
 #' @return A list with:
 #'   \item{aligned}{Aligned matrices.}
 #'   \item{W}{Global alignment matrix \code{C_ref^{-1/2}}.}
 #'   \item{reference_cov}{Reference covariance matrix \code{C_ref}.}
-#'   \item{covariances}{Covariances used to estimate \code{C_ref}.}
+#'   \item{covariances}{Covariances after any shrinkage, used to estimate \code{C_ref}.}
 #'   \item{centers}{List of per-matrix centering vectors actually subtracted
 #'     (column means when \code{center = TRUE}, zeros otherwise; \code{NULL}
 #'     entries for covariance input).}
 #'   \item{input_type}{Resolved input type (\code{"raw"} or \code{"cov"}).}
 #'   \item{mean_method}{Mean method used.}
 #'   \item{model}{Alignment model object (class \code{"ea_model"}).
+#'     The model stores the per-matrix intensities in \code{lambda}, the
+#'     automatic estimator in \code{lambda_method} (\code{NA} for numeric
+#'     intensities) and the target in \code{shrink_target}.
 #'     With positive \code{trim}, \code{model$trimming} stores the fraction,
 #'     kept and dropped indices and distances to the initial mean.
 #'     All input matrices are aligned regardless of trimming.}
@@ -65,9 +132,16 @@ euclidean_alignment <- function(X_list,
                                 tol = 1e-6,
                                 max_iter = 50,
                                 eps = 1e-12,
-                                trim = 0) {
+                                trim = 0,
+                                lambda = 0,
+                                lambda_method = c("oas", "lw"),
+                                shrink_target = c("identity", "diagonal")) {
   input <- match.arg(input)
   mean_method <- match.arg(mean_method)
+  .check_alignment_lambda(lambda)
+  lambda_method <- match.arg(lambda_method)
+  shrink_target <- match.arg(shrink_target)
+  method <- .alignment_lambda_method(lambda, lambda_method, shrink_target)
 
   if (!is.list(X_list) || length(X_list) == 0L) {
     stop("X_list must be a non-empty list of matrices.")
@@ -83,9 +157,8 @@ euclidean_alignment <- function(X_list,
 
   # Auto-detect whether inputs look like covariance matrices
   if (input == "auto") {
-    all_square <- all(vapply(X_list, function(x) nrow(x) == ncol(x), logical(1)))
-    all_sym <- all(vapply(X_list, function(x) isTRUE(all.equal(x, t(x), tolerance = 1e-8)), logical(1)))
-    input_type <- if (all_square && all_sym) "cov" else "raw"
+    all_cov <- all(vapply(X_list, .looks_like_covariance, logical(1)))
+    input_type <- if (all_cov) "cov" else "raw"
   } else {
     input_type <- input
   }
@@ -109,13 +182,18 @@ euclidean_alignment <- function(X_list,
       names(mu) <- channels
       mu
     })
-    covariances <- Map(function(x, mu) {
-      C <- crossprod(if (center) .center_cols(x, mu) else x) / (nrow(x) - 1)
-      if (!is.null(channels)) dimnames(C) <- list(channels, channels)
-      C
+    estimates <- Map(function(x, mu) {
+      if (!is.null(channels)) colnames(x) <- channels
+      .raw_alignment_cov(if (center) .center_cols(x, mu) else x,
+                         lambda, method, shrink_target)
     }, X_list, centers)
+    covariances <- lapply(estimates, `[[`, "cov")
+    intensities <- vapply(estimates, `[[`, numeric(1), "lambda")
   } else {
-    covariances <- .prepare_covs(X_list)
+    originals <- .alignment_cov_inputs(X_list, lambda, eps)
+    covariances <- lapply(originals, .shrink_cov, lambda = lambda, target = shrink_target)
+    intensities <- rep(lambda, length(covariances))
+    names(intensities) <- names(covariances)
     centers <- vector("list", length(covariances))
   }
 
@@ -129,7 +207,7 @@ euclidean_alignment <- function(X_list,
       x_use %*% W_ref
     }, X_list, centers)
   } else {
-    lapply(covariances, function(C) t(W_ref) %*% C %*% W_ref)
+    lapply(originals, function(C) t(W_ref) %*% C %*% W_ref)
   }
 
   model <- structure(
@@ -138,6 +216,9 @@ euclidean_alignment <- function(X_list,
       reference_cov = C_ref,
       input_type = input_type,
       mean_method = mean_method,
+      lambda = intensities,
+      lambda_method = method,
+      shrink_target = shrink_target,
       center = center,
       tol = tol,
       max_iter = max_iter,
@@ -181,16 +262,25 @@ euclidean_alignment <- function(X_list,
 #' @param center Logical; whether to subtract the column means before computing
 #'   the covariance and before whitening. With \code{FALSE}, use the raw
 #'   cross-product divided by \code{n - 1}.
-#' @param lambda Numeric in \code{[0, 1]}; optional shrinkage of the covariance
-#'   toward a scaled identity for stability with short epochs.
+#' @param lambda Numeric shrinkage in \code{[0, 1]} (default zero), or
+#'   \code{"auto"} when estimating the covariance from \code{X}. A supplied
+#'   \code{reference} requires numeric shrinkage. Positive shrinkage can make
+#'   a rank-deficient positive-semidefinite reference invertible.
+#' @inheritParams euclidean_alignment
 #' @param eps Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
 #'   exceed \code{eps} times the largest for spectral transforms.
+#'
+#' @details With shrinkage, the transform maps the regularized reference to
+#'   identity. The empirical covariance of the output can differ from identity.
 #'
 #' @return A list with:
 #'   \item{Z}{Recentered data matrix.}
 #'   \item{W}{Alignment matrix \code{reference^{-1/2}}.}
 #'   \item{reference_cov}{Covariance that was mapped to the identity.}
 #'   \item{center}{Column means subtracted (zeros if \code{center = FALSE}).}
+#'   \item{lambda}{Numeric intensity applied to the reference.}
+#'   \item{lambda_method}{Automatic estimator or \code{NA} for numeric intensity.}
+#'   \item{shrink_target}{Target used for shrinkage.}
 #'
 #' @references
 #' He, H., and Wu, D. (2020). Transfer learning for brain-computer interfaces:
@@ -208,14 +298,19 @@ euclidean_alignment <- function(X_list,
 #' diag(round(cov(rc$Z), 6))
 #'
 #' @export
-recenter <- function(X, reference = NULL, center = TRUE, lambda = 0, eps = 1e-10) {
+recenter <- function(X, reference = NULL, center = TRUE, lambda = 0, eps = 1e-10,
+                     lambda_method = c("oas", "lw"),
+                     shrink_target = c("identity", "diagonal")) {
   if (!is.matrix(X) || !is.numeric(X) || any(!is.finite(X))) {
     stop("X must be a finite numeric matrix.")
   }
   if (!is.logical(center) || length(center) != 1L || is.na(center)) {
     stop("center must be TRUE or FALSE.")
   }
-  .check_unit_interval(lambda, "lambda")
+  .check_alignment_lambda(lambda)
+  lambda_method <- match.arg(lambda_method)
+  shrink_target <- match.arg(shrink_target)
+  method <- .alignment_lambda_method(lambda, lambda_method, shrink_target)
 
   .check_spd_eps(eps)
   p <- ncol(X)
@@ -228,16 +323,17 @@ recenter <- function(X, reference = NULL, center = TRUE, lambda = 0, eps = 1e-10
     if (nrow(X) < 2L) {
       stop("X must have at least 2 rows to estimate a covariance, or pass an explicit reference.")
     }
-    C <- crossprod(Xc) / (nrow(Xc) - 1)
-    if (lambda > 0) C <- .shrink_cov(C, lambda, target = "identity")
+    estimate <- .raw_alignment_cov(Xc, lambda, method, shrink_target)
+    C <- estimate$cov
+    lambda <- estimate$lambda
   } else {
     if (!is.matrix(reference) || !is.numeric(reference) ||
         nrow(reference) != p || ncol(reference) != p) {
       stop(sprintf("reference must be a %d x %d numeric matrix.", p, p))
     }
-    C <- .prepare_covs(list(reference), channels)[[1L]]
+    C <- .alignment_cov_inputs(list(reference), lambda, eps, channels)[[1L]]
     if (is.null(channels)) channels <- colnames(C)
-    if (lambda > 0) C <- .shrink_cov(C, lambda, target = "identity")
+    C <- .shrink_cov(C, lambda, target = shrink_target)
   }
 
   names(mu) <- channels
@@ -246,7 +342,8 @@ recenter <- function(X, reference = NULL, center = TRUE, lambda = 0, eps = 1e-10
   Z <- Xc %*% W
 
   structure(
-    list(Z = Z, W = W, reference_cov = C, center = mu),
+    list(Z = Z, W = W, reference_cov = C, center = mu,
+         lambda = lambda, lambda_method = method, shrink_target = shrink_target),
     class = "recenter"
   )
 }
@@ -329,6 +426,11 @@ summary.ea_model <- function(object, ...) {
 #'   \code{euclidean_alignment()}.
 #' @param newdata A numeric matrix or a list of numeric matrices. Named
 #'   channels are matched to the fitted order when both sides have names.
+#'   With raw input and \code{center = TRUE}, each matrix must have at least
+#'   two rows. Its own column means are subtracted before transformation.
+#'   For one sample at a time, fit with \code{center = FALSE} and handle
+#'   centering separately. Covariance inputs are transformed directly,
+#'   without repeating the shrinkage used to estimate the reference.
 #' @param ... Unused.
 #'
 #' @return Aligned matrix or list of aligned matrices.
@@ -359,6 +461,9 @@ predict.ea_model <- function(object, newdata, ...) {
       if (ncol(x) != p) {
         stop(sprintf("Raw matrix must have %d columns.", p))
       }
+      if (isTRUE(object$center) && nrow(x) < 2L) {
+        stop("EA with center = TRUE requires at least 2 rows in each raw matrix.")
+      }
       x <- .align_channels(x, colnames(object$W))
       x_use <- if (isTRUE(object$center)) .center_cols(x, colMeans(x)) else x
       Z <- x_use %*% object$W
@@ -369,7 +474,7 @@ predict.ea_model <- function(object, newdata, ...) {
     if (nrow(x) != p || ncol(x) != p) {
       stop(sprintf("Covariance matrix must be %d x %d.", p, p))
     }
-    x <- .prepare_covs(list(x), colnames(object$W))[[1L]]
+    x <- .alignment_cov_inputs(list(x), object$lambda, object$eps, colnames(object$W))[[1L]]
     t(object$W) %*% x %*% object$W
   }
 

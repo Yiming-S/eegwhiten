@@ -23,10 +23,18 @@
 #'   (a list with \code{values} and \code{vectors}) used internally to avoid
 #'   recomputing the decomposition.
 #'
-#' @return A list with some of the elements:
-#'   \item{W}{ZCA whitening matrix.}
-#'   \item{Phi}{Loadings in the original space.}
-#'   \item{Psi}{Standardized loadings.}
+#' @return A list of the requested outputs. Each matrix has one row and
+#'   one column per input channel.
+#'   \item{W}{When \code{returnW = TRUE}, the symmetric inverse square root
+#'     of \code{Sigma}. Its rows are the whitening filters.}
+#'   \item{Phi}{When \code{PhiPsi = TRUE}, the symmetric square root of
+#'     \code{Sigma}. These loadings are the covariances between the original
+#'     channels (rows) and the whitened components (columns).}
+#'   \item{Psi}{When \code{PhiPsi = TRUE}, the corresponding correlations.
+#'     Each row of \code{Phi} is divided by the channel standard deviation.}
+#'   \item{decomp}{When \code{return_decomp = TRUE}, a list containing
+#'     eigenvectors \code{U}, eigenvalues \code{D} and the inverse transform
+#'     \code{inv_tW}, numerically equal to \code{Phi}.}
 #'
 #' @seealso \code{\link{ZCA_cor}}, \code{\link{PCA}}, \code{\link{whiten_fit}}
 #'
@@ -51,8 +59,6 @@ ZCA <- function(Sigma,
     stop("fast must be TRUE or FALSE.")
   }
   
-  v <- diag(Sigma)
-  
   dec <- .eigen_spd(Sigma, k = ncol(Sigma), method = eig_method, fast = fast, precomp = precomp)
   lambda <- dec$values
   U <- dec$vectors
@@ -63,11 +69,8 @@ ZCA <- function(Sigma,
   
   result <- list()
   
-  # Precompute U * diag(1/sqrt(lambda)) * U^T
-  U_diag <- tcrossprod(sweep(U, 2L, 1 / sqrt(lambda), "*"), U)
-  
   if (returnW) {
-    W <- U_diag
+    W <- tcrossprod(sweep(U, 2L, 1 / sqrt(lambda), "*"), U)
     result$W <- .set_matrix_attr(
       W,
       row_names = paste0("L", seq_len(ncol(Sigma))),
@@ -76,9 +79,12 @@ ZCA <- function(Sigma,
     )
   }
   
+  # For ZCA the forward loadings Sigma %*% t(W) also invert t(W).
+  if (PhiPsi || return_decomp) {
+    Phi <- tcrossprod(sweep(U, 2L, sqrt(lambda), "*"), U)
+  }
   if (PhiPsi) {
-    Phi <- U_diag                          # loadings in original space
-    Psi <- sweep(Phi, 1L, 1 / sqrt(v), "*") # standardized loadings
+    Psi <- sweep(Phi, 1L, sqrt(diag(Sigma)), "/")
     
     row_names <- colnames(Sigma)
     col_names <- paste0("L", seq_len(ncol(Sigma)))
@@ -91,7 +97,7 @@ ZCA <- function(Sigma,
     result$decomp <- list(
       U = U,
       D = lambda,
-      inv_tW = tcrossprod(sweep(U, 2L, sqrt(lambda), "*"), U)
+      inv_tW = Phi
     )
   }
   

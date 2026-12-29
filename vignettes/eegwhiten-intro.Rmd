@@ -71,11 +71,13 @@ dim(X_rec)
 Whitening targets the fitted covariance. Shrinkage and changes between
 training and test data can leave residual covariance. `check_whitening()`
 reports several measures, including a bounded `whiteness` score in `[0, 1]`.
+The sample covariance of an output batch with `n` rows has rank at most
+`n - 1`. A deficient numerical rank gives a log determinant of `-Inf`.
 
 ```{r diagnostics}
 d <- check_whitening(predict(m, X_train))
 c(diag_mean = d$diag_mean, offdiag_frob = d$offdiag_frob,
-  whiteness = d$whiteness, logdet = d$logdet)
+  whiteness = d$whiteness, rank = d$rank, logdet = d$logdet)
 ```
 
 Compare the input correlations and the held-out output covariance.
@@ -169,10 +171,33 @@ tuned <- auto_tune_whitening(
   cv_folds = 3, seed = 123, top_n = 4
 )
 print(tuned)
+tuned$distinct_ranking
 
 Z <- predict(tuned, X_test)   # uses the best model
 dim(Z)
 ```
+
+The default unsupervised score compares all 16 input directions. A model
+retaining 12 components contributes four missing unit variances to the
+squared error. To compare only the retained components, use
+`dimension_policy = "retained"`. A floor on the training spectrum can be
+combined with either policy.
+
+```{r tuning-retention}
+screened <- auto_tune_whitening(
+  X_train, methods = c("PCA", "ZCA"), n_comp_grid = c(1, 8, 12),
+  min_explained_var = 0.9, cv_folds = 3, seed = 123
+)
+screened$ranking[, c("method", "n_comp", "lambda", "mean_explained_var")]
+head(screened$failures[, c("method", "n_comp", "fold_id", "error")], 3)
+```
+
+Every training fold must meet the floor. Use `var_threshold_grid` to
+select a variance threshold that also applies when fitting the final model.
+`ranking` retains method-level scores. `distinct_ranking` groups matching
+full-dimensional rotations and lists their names in `equivalent_methods`.
+A missing `fold_id` in `failures` marks a full-data refit failure. Tuning
+then tries the next candidate before truncating either table to `top_n`.
 
 ### Select a covariance estimator by held-out likelihood
 
@@ -217,6 +242,16 @@ X_list <- list(
 
 out <- whiten_batch(X_list, mode = "recenter")
 round(diag(cov(out[[2]]$Z)), 3)   # each domain -> identity
+```
+
+Omitting `lambda` leaves the reference unregularized for both `"ea"` and
+`"recenter"`. With explicit `lambda = "auto"`, each raw matrix supplies
+its own intensity. Shrinkage applies to the reference. As a result, the
+sample covariance of the transformed rows can differ from the identity.
+
+```{r recenter-shrinkage}
+regularized <- whiten_batch(X_list, mode = "recenter", lambda = "auto")
+vapply(regularized, function(o) o$lambda, numeric(1))
 ```
 
 Across several drifting sessions, recentering collapses the between-session
@@ -271,6 +306,24 @@ dim(V)                       # 40 trials x p(p+1)/2 features
 
 covs_rec <- untangent_space(V)   # inverse map
 max(abs(covs_rec[[1]] - covs[[1]]))
+```
+
+### Exchanging tangent features with pyRiemann
+
+For centered empirical covariances, `convention = "pyriemann"` uses the
+number of time points as the divisor. The same option in `tangent_space()`
+places upper-triangular entries in row order. Here the arithmetic reference
+uses only the training trials. Use that reference and the same channel
+order in Python. If matrix subsetting removes attributes, supply both
+`ref` and `convention` when mapping back.
+
+```{r pyriemann}
+scm <- epoch_covariances(X_tensor, convention = "pyriemann")
+features <- tangent_space(scm[1:30], mean_method = "euclid", convention = "pyriemann")
+reference <- attr(features, "reference")
+held <- tangent_space(scm[31:40], ref = reference, convention = "pyriemann")
+reconstructed <- untangent_space(held[1, ], ref = reference, convention = "pyriemann")
+max(abs(reconstructed[[1]] - scm[[31]]))
 ```
 
 ### Shared subspaces and trimmed training references

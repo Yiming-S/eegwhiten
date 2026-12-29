@@ -446,15 +446,19 @@
   )
 }
 
-# Relative Frobenius deviation from I. Opposite variance errors must not cancel.
-.default_whitening_score <- function(Z) {
+# Treat dropped coordinates as zero when comparing widths. Each then
+# contributes one missing diagonal entry without allocating a padded matrix.
+.default_whitening_score <- function(Z, dimension = ncol(Z)) {
   S <- stats::cov(Z)
   diag(S) <- diag(S) - 1
-  -norm(S, "F") / sqrt(ncol(S))
+  err <- norm(S, "F")
+  missing_dims <- dimension - ncol(Z)
+  if (missing_dims > 0) err <- sqrt(err^2 + missing_dims)
+  -err / sqrt(dimension)
 }
 
 # Default supervised score: nearest-centroid accuracy
-.default_supervised_score <- function(Z_train, y_train, Z_valid, y_valid) {
+.default_supervised_score <- function(Z_train, y_train, Z_valid, y_valid, check_ties = FALSE) {
   y_train <- droplevels(as.factor(y_train))
   cls <- levels(y_train)
   centers <- do.call(
@@ -468,8 +472,20 @@
   origin <- centers[1L, ]
   centers <- .center_cols(centers, origin)
   Z_valid <- .center_cols(Z_valid, origin)
-  scores <- sweep(tcrossprod(Z_valid, centers), 2L, rowSums(centers^2) / 2, "-")
-  pred <- cls[max.col(scores, ties.method = "first")]
+  squared_norms <- rowSums(centers^2)
+  scores <- sweep(tcrossprod(Z_valid, centers), 2L, squared_norms / 2, "-")
+  winner <- max.col(scores, ties.method = "first")
+  if (check_ties && length(cls) > 1L) {
+    # A tiny difference in a rotated representation can flip a nearest-class
+    # decision. Ask the caller for method-specific fits at the decision boundary.
+    rows <- seq_len(nrow(scores))
+    best <- scores[cbind(rows, winner)]
+    scores[cbind(rows, winner)] <- -Inf
+    second <- scores[cbind(rows, max.col(scores, ties.method = "first"))]
+    scale <- pmax(1, rowSums(Z_valid^2), max(squared_norms))
+    if (any(best - second <= sqrt(.Machine$double.eps) * scale)) return(NA_real_)
+  }
+  pred <- cls[winner]
   mean(pred == as.character(y_valid))
 }
 
@@ -611,26 +627,28 @@
   X - rep(mu, each = n)
 }
 
-# Indices of the upper triangle (including diagonal) in column-major order.
-.upper_tri_index <- function(p) {
-  which(upper.tri(matrix(0, p, p), diag = TRUE))
+# Reuse the same coordinate order for every trial and for the inverse map.
+.upper_tri_index <- function(p, convention = "R") {
+  upper <- upper.tri(matrix(0, p, p), diag = TRUE)
+  if (convention == "pyriemann") {
+    return(t(matrix(seq_along(upper), p, p))[t(upper)])
+  }
+  which(upper)
 }
 
 # Vectorize a symmetric tangent matrix L into a vector of length p(p+1)/2.
 # Off-diagonal entries are scaled by sqrt(2) so that the Euclidean norm of the
 # vector equals the Frobenius norm of L (isometry of the tangent inner product).
-.spd_tangent_vec <- function(L) {
-  p <- ncol(L)
+.spd_tangent_vec <- function(L, idx = .upper_tri_index(ncol(L))) {
   w <- L
   off <- sqrt(2)
   w[upper.tri(w)] <- w[upper.tri(w)] * off
-  w[.upper_tri_index(p)]
+  w[idx]
 }
 
 # Inverse of .spd_tangent_vec: rebuild the symmetric matrix from its vector.
-.spd_tangent_unvec <- function(v, p) {
+.spd_tangent_unvec <- function(v, p, idx = .upper_tri_index(p)) {
   L <- matrix(0, p, p)
-  idx <- .upper_tri_index(p)
   L[idx] <- v
   off <- sqrt(2)
   ut <- upper.tri(L)
@@ -810,9 +828,9 @@
   }
 }
 
-.spd_eigen <- function(S, eps = 1e-12) {
+.spd_eigen <- function(S, eps = 1e-12, only.values = FALSE) {
   .check_spd_eps(eps)
-  ed <- eigen(.symmetrize(S), symmetric = TRUE)
+  ed <- eigen(.symmetrize(S), symmetric = TRUE, only.values = only.values)
   if (min(ed$values) <= eps * max(ed$values)) {
     stop("Matrix must be positive-definite at the requested relative tolerance. Check rank or apply shrinkage.")
   }
@@ -895,6 +913,15 @@
   G
 }
 
+# Both diagnostics use the same relative cutoff for the sample covariance.
+# Centering limits its rank to n - 1 even if rounding lifts a zero eigenvalue.
+.diagnostic_spectrum <- function(S, n) {
+  values <- eigen(S, symmetric = TRUE, only.values = TRUE)$values
+  cutoff <- max(0, values[1L]) * .PD_REL_TOL
+  rank <- min(n - 1L, sum(values > cutoff))
+  list(values = values, rank = rank)
+}
+
 #' Check Condition Number of Data Matrix
 #'
 #' Computes the condition number of the sample covariance matrix of
@@ -905,6 +932,10 @@
 #'
 #' @return The condition number (a single positive numeric value, or
 #'   \code{Inf} for a numerically rank-deficient covariance).
+#'
+#' @details As in \code{\link{check_whitening}}, the numerical rank counts
+#'   eigenvalues greater than \code{1e-14} times the largest eigenvalue and
+#'   cannot exceed the number of rows minus one.
 #'
 #' @seealso \code{\link{whiten_model}}, \code{\link{check_whitening}}
 #'
@@ -919,7 +950,7 @@ check_condition <- function(X) {
   if (any(!is.finite(X))) stop("X must contain only finite values.")
   if (nrow(X) < 2L) stop("X must have at least 2 rows.")
   if (ncol(X) < 2L) stop("X must have at least 2 columns.")
-  ev <- eigen(cov(X), symmetric = TRUE, only.values = TRUE)$values
-  if (max(ev) <= 0 || min(ev) <= max(ev) * .PD_REL_TOL) return(Inf)
-  max(ev) / min(ev)
+  spectrum <- .diagnostic_spectrum(stats::cov(X), nrow(X))
+  if (spectrum$rank < ncol(X)) return(Inf)
+  spectrum$values[1L] / spectrum$values[ncol(X)]
 }

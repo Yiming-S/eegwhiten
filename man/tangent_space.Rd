@@ -11,7 +11,8 @@ tangent_space(
   tol = 1e-06,
   max_iter = 50,
   eps = 1e-12,
-  trim = 0
+  trim = 0,
+  convention = c("R", "pyriemann")
 )
 }
 \arguments{
@@ -34,11 +35,17 @@ exceed \code{eps} times the largest for spectral transforms.}
 
 \item{trim}{Fraction of training covariances excluded when estimating the
 reference. See \code{\link{spd_mean}}. Use zero with an explicit \code{ref}.}
+
+\item{convention}{Order of upper-triangular entries. The default
+\code{"R"} reads down columns. \code{"pyriemann"} reads across rows,
+as in pyRiemann's Riemannian tangent map. Both scale off-diagonal
+entries by \code{sqrt(2)}. Use the same reference and channel order
+on both sides when exchanging features.}
 }
 \value{
 A numeric matrix \code{[n x p(p+1)/2]} of tangent-space features.
   The reference and metadata are attached as attributes \code{"reference"},
-  \code{"p"}, \code{"eps"}, and \code{"mean_method"}. With positive
+  \code{"p"}, \code{"eps"}, \code{"convention"} and \code{"mean_method"}. With positive
   \code{trim}, the \code{"trimming"} attribute records the fraction,
   kept and dropped indices, and distances to the initial mean. All
   input covariances are mapped, including those excluded from the fit.
@@ -73,7 +80,7 @@ Transactions on Biomedical Engineering.
 \seealso{
 \code{\link{untangent_space}}, \code{\link{epoch_covariances}}
 
-Other riemannian: 
+Other riemannian:
 \code{\link{epoch_covariances}()},
 \code{\link{fit_cov_subspace}()},
 \code{\link{riemann_distance}()},

@@ -1,0 +1,52 @@
+test_that("ZCA loadings use the covariance square root, including without W", {
+  S <- diag(c(4, 9))
+  fit <- ZCA(S, returnW = FALSE)
+  expect_identical(names(fit), c("Phi", "Psi"))
+  expect_equal(fit$Phi, diag(c(2, 3)), ignore_attr = TRUE)
+  expect_equal(fit$Psi, diag(2), ignore_attr = TRUE)
+})
+
+test_that("ZCA loadings agree with channel-component covariance and inversion", {
+  S <- matrix(c(4, 1, 1, 9), 2)
+  dimnames(S) <- list(c("C3", "C4"), c("C3", "C4"))
+  fit <- ZCA(S, return_decomp = TRUE)
+  cross_cov <- S %*% t(fit$W)
+  expect_equal(fit$Phi, cross_cov, ignore_attr = TRUE)
+  expect_equal(fit$Psi, cross_cov / sqrt(diag(S)), ignore_attr = TRUE)
+  expect_equal(fit$Phi, t(fit$decomp$inv_tW), ignore_attr = TRUE)
+  expect_identical(dimnames(fit$Phi), dimnames(cross_cov))
+  expect_identical(dimnames(fit$Psi), dimnames(cross_cov))
+  expect_identical(attr(fit$Phi, "method"), "ZCA")
+  expect_equal(ZCA(S * 1e-12)$Psi, fit$Psi, tolerance = 1e-11)
+  inverse_only <- ZCA(S, returnW = FALSE, PhiPsi = FALSE, return_decomp = TRUE)
+  expect_equal(inverse_only$decomp, fit$decomp)
+})
+
+test_that("singular sample covariances have rank-aware log determinants", {
+  set.seed(42)
+  X <- matrix(rnorm(8 * 16), 8, 16)
+  Z <- predict(whiten_model(X, method = "ZCA", lambda = 0.2), X)
+  A <- matrix(rnorm(200 * 8), 200, 8)
+  average_reference <- A - rowMeans(A)
+  for (Y in list(Z, Z[, 16:1], average_reference, average_reference * 1e-6)) {
+    diagnostics <- check_whitening(Y)
+    expect_identical(diagnostics$logdet, -Inf)
+    expect_identical(diagnostics$rank, 7L)
+    expect_identical(check_condition(Y), Inf)
+  }
+})
+
+test_that("rank and log determinant use the condition number's relative tolerance", {
+  X <- rbind(diag(2), -diag(2))
+  near_singular <- X %*% diag(c(1, 1e-8))
+  expect_identical(check_whitening(near_singular)$rank, 1L)
+  expect_identical(check_whitening(near_singular)$logdet, -Inf)
+  expect_identical(check_condition(near_singular), Inf)
+  full <- 1e-6 * X %*% diag(c(1, 1e-6))
+  expect_identical(check_whitening(full)$rank, 2L)
+  expect_equal(check_whitening(full)$logdet, sum(log(diag(cov(full)))))
+  expect_equal(check_condition(full), 1e12)
+  expect_identical(check_whitening(matrix(1, 5, 1))$rank, 0L)
+  expect_identical(check_whitening(matrix(1, 5, 1))$logdet, -Inf)
+  expect_equal(check_whitening(matrix(1:5))$logdet, log(var(1:5)))
+})

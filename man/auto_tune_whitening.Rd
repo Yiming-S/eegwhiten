@@ -27,7 +27,9 @@ auto_tune_whitening(
   sign_reference = NULL,
   top_n = 5L,
   fast_tune = TRUE,
-  fold_id = NULL
+  fold_id = NULL,
+  dimension_policy = c("full", "retained"),
+  min_explained_var = 0
 )
 }
 \arguments{
@@ -68,9 +70,8 @@ this many samples per class. Ignored when \code{fold_id} is supplied.}
 
 \item{scoring}{With \code{"auto"}, use nearest-centroid \code{"accuracy"}
 when labels are supplied and \code{"unsupervised"} otherwise. The
-unsupervised score is the negative Frobenius norm of the difference
-between the validation covariance and the identity, divided by the
-square root of the output dimension. \code{"legacy"} uses the previous
+unsupervised score measures the deviation of the validation covariance
+from the identity under \code{dimension_policy}. \code{"legacy"} uses the
 negative sum of the absolute mean variance error and the off-diagonal
 Frobenius norm. These two scores need two validation rows per fold.
 \code{"gaussian_loglik"} compares full-dimensional covariance models
@@ -96,31 +97,54 @@ finite number per fold. Higher scores win. Leave this argument
 
 \item{sign_reference}{Optional reference vectors for sign stabilization.}
 
-\item{top_n}{Number of top configurations retained in the summary table.}
+\item{top_n}{Maximum number of rows in each of \code{ranking} and
+\code{distinct_ranking}. The two tables are truncated independently.}
 
 \item{fast_tune}{Logical; if \code{TRUE} (default), use an analytic shrinkage
 path for \code{"PCA"}, \code{"SVD"} and \code{"ZCA"} (all methods for
 \code{"gaussian_loglik"})
 with empirical or Tyler covariance, \code{shrink_target = "identity"},
-no \code{sample_weight}, and no
-\code{sign_reference}. Each fold's covariance is eigendecomposed once (with
+no \code{sample_weight}, no \code{sign_reference} and a built-in
+rotation-invariant score. Each fold's covariance is eigendecomposed once (with
 an exact base solver, so \code{eig_method} and \code{fast} are not used for
 these candidates) and reused across the entire
 \code{lambda}/\code{n_comp}/\code{var_threshold} grid, which can be
 dramatically faster. Set to \code{FALSE} to force a full model refit per
-candidate. Folds with a nearly isotropic target or numerically singular
-covariance use the full fit to handle eigenvalue ties and rank selection.}
+candidate. When the full-dimensional score is rotation invariant, a
+single projection can serve all methods for the same well-conditioned
+covariance. Ambiguous component cuts and numerically singular folds
+use method-specific fits.}
 
 \item{fold_id}{Optional numeric, character or factor vector with one fold
 label per row. Each distinct label defines one validation set. Use
 subject or session IDs to hold out entire groups. Each training set
 needs at least two rows and, for supervised scoring, all classes.}
+
+\item{dimension_policy}{How the built-in unsupervised score treats
+dimension reduction. For \eqn{p} original and \eqn{k} retained variables,
+\code{"full"} (default) uses
+\eqn{-\sqrt{(\|S-I_k\|_F^2 + p-k)/p}}, where \eqn{S} is the sample
+covariance of the transformed validation rows. This counts each discarded
+coordinate as zero variance. \code{"retained"} uses the previous score
+\eqn{-\|S-I_k\|_F/\sqrt{k}} on the retained coordinates alone. The two
+coincide at full dimension. Other scoring rules are unchanged.}
+
+\item{min_explained_var}{Optional minimum fraction of the fitted spectrum
+to retain on every training fold, between 0 (default) and 1. A candidate
+below the floor on any fold is excluded and recorded in \code{failures}.
+For a constraint on the final fit too, use \code{var_threshold_grid}.}
 }
 \value{
 A list of class \code{whiten_tune} containing the best model,
-  best parameters, cross-validation ranking, the row assignments
+  best parameters, the method-level \code{ranking}, a
+  \code{distinct_ranking} used for printing and reports, the row assignments
   \code{fold_id}, and a \code{failures} data frame with each failed
-  configuration, fold label and error. Only candidates with finite scores
+  configuration, fold label and error. If a candidate fails to refit on
+  the full data, its failure has \code{fold_id = NA}. It is removed from
+  the ranking and the next candidate is tried, even beyond \code{top_n}.
+  The \code{equivalent_methods} column
+  lists the methods in a group, including the representative, and is empty
+  for ungrouped rows. Only candidates with finite scores
   on every fold are ranked. The ranking column \code{mean_explained_var}
   averages the fraction of the fitted spectrum retained across training
   folds (correlation spectrum for PCA-cor, 1 for full dimensions).
@@ -151,6 +175,15 @@ For \code{scoring = "gaussian_loglik"}, each fold estimates a
   \code{NULL}. A reduced transform would need a model for the discarded
   directions. All whitening methods give the same density for a fixed
   center and covariance, so one method suffices to compare estimators.
+
+  Full-dimensional whiteners for the same covariance differ by an
+  orthogonal transformation. The built-in \code{"unsupervised"},
+  \code{"accuracy"} and \code{"gaussian_loglik"} scores are invariant
+  to that rotation. The distinct summary groups such methods only for
+  the same estimator and input \code{lambda} with agreeing fold scores.
+  Explicit component grids, MCD fits, sign references, legacy scoring
+  and custom scoring retain separate rows. The selected method is still
+  fitted on the full input, respecting the supplied method order for ties.
 }
 \examples{
 set.seed(42)
@@ -163,6 +196,7 @@ tuned <- auto_tune_whitening(
   cv_folds = 3, seed = 1, top_n = 4
 )
 head(tuned$ranking)
+tuned$distinct_ranking
 # Hold out one entire recording at a time
 sessions <- rep(c("A", "B", "C"), each = 50)
 auto_tune_whitening(X, methods = "ZCA", fold_id = sessions)

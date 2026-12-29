@@ -16,14 +16,23 @@ A list with elements:
   \item{offdiag_frob}{Frobenius norm of off-diagonal entries.}
   \item{cov_dev_frob}{Frobenius norm of \code{cov(Z) - I} (total deviation
     from identity, including the diagonal).}
-  \item{logdet}{Log-determinant of \code{cov(Z)} (0 for perfectly white data).}
+  \item{logdet}{Natural log-determinant of \code{cov(Z)}. It is zero for
+    the identity and \code{-Inf} for a numerically rank-deficient matrix.}
   \item{whiteness}{Bounded score in \code{[0, 1]}, equal to 1 when
     \code{cov(Z) = I} and decreasing as the data departs from white.}
   \item{dim}{Number of components.}
   \item{cov_matrix}{The sample covariance of \code{Z}.}
+  \item{rank}{Numerical rank of \code{cov(Z)}. This counts eigenvalues
+    greater than \code{1e-14} times the largest eigenvalue, up to
+    \code{nrow(Z) - 1}.}
 }
 \description{
 Diagnostic check for whitening quality
+}
+\details{
+Diagnostics describe the supplied data. Even if a regularized
+  training covariance has full rank, a batch with no more observations
+  than components has a singular sample covariance.
 }
 \examples{
 set.seed(1)

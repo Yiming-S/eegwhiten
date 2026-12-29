@@ -25,7 +25,7 @@
 }
 
 # Use an explicit reference's channel order, or the first named covariance.
-.prepare_covs <- function(covs, expected = NULL, require_pd = TRUE) {
+.prepare_covs <- function(covs, expected = NULL, require_pd = TRUE, eps = NULL) {
   cov_list <- .as_cov_list(covs)
   if (!length(cov_list)) stop("No covariance matrices provided.")
   p <- ncol(cov_list[[1]])
@@ -46,7 +46,13 @@
     }
     C <- .symmetrize(C)
     # Subspace fitting checks semidefiniteness explicitly before projection.
-    if (require_pd) .check_symmetric_pd(C, require_pd = TRUE, return_eigen = FALSE)
+    if (require_pd) {
+      if (is.null(eps)) {
+        .check_symmetric_pd(C, require_pd = TRUE, return_eigen = FALSE)
+      } else {
+        .spd_eigen(C, eps, only.values = TRUE)
+      }
+    }
     cov_list[[i]] <- C
   }
   if (!is.null(expected)) {
@@ -82,6 +88,10 @@
 #'   described in \code{\link{whiten_model}}. The latter requires
 #'   \code{center = TRUE} and a numeric \code{lambda} in \code{(0, 1]}.
 #'   The iteration incorporates this intensity once per step.
+#' @param convention For empirical covariance, \code{"R"} divides the cross
+#'   product by \code{n_time - 1}. Use \code{"pyriemann"} to divide by
+#'   \code{n_time}, as in pyRiemann's sample covariance estimator (SCM).
+#'   Use \code{center = TRUE, lambda = 0} for centered SCM.
 #' @inheritParams whiten_model
 #'
 #' @return A list of \code{[n_channels x n_channels]} covariance matrices,
@@ -104,8 +114,10 @@
 #' @export
 epoch_covariances <- function(X_tensor, lambda = 0, center = TRUE, shrinkage = NULL,
                               cov_estimator = c("empirical", "regularized_tyler"),
-                              tyler_tol = 1e-6, tyler_max_iter = 200, tyler_eps = 1e-6) {
+                              tyler_tol = 1e-6, tyler_max_iter = 200, tyler_eps = 1e-6,
+                              convention = c("R", "pyriemann")) {
   cov_estimator <- match.arg(cov_estimator)
+  convention <- match.arg(convention)
   if (!is.null(shrinkage)) {
     warning("'shrinkage' is deprecated; use 'lambda'.", call. = FALSE)
     lambda <- shrinkage
@@ -122,6 +134,9 @@ epoch_covariances <- function(X_tensor, lambda = 0, center = TRUE, shrinkage = N
     stop("center must be TRUE or FALSE.")
   }
   robust <- cov_estimator == "regularized_tyler"
+  if (robust && convention == "pyriemann") {
+    stop("The pyriemann normalization applies only to empirical covariance.")
+  }
   if (robust && (!center || lambda_auto || lambda <= 0)) {
     stop("regularized_tyler requires center = TRUE and numeric lambda in (0, 1].")
   }
@@ -130,6 +145,7 @@ epoch_covariances <- function(X_tensor, lambda = 0, center = TRUE, shrinkage = N
   n_trials <- dims[1]
   n_channels <- dims[2]
   n_time <- dims[3]
+  divisor <- if (convention == "pyriemann") n_time else n_time - 1L
   if (!n_trials || !n_channels) stop("At least one trial and one channel are required.")
   channels <- dimnames(X_tensor)[[2]]
   if (n_time < 2L) stop("Each trial must have at least 2 time samples.")
@@ -148,7 +164,7 @@ epoch_covariances <- function(X_tensor, lambda = 0, center = TRUE, shrinkage = N
       return(.align_cov_channels(fit$cov, channels))
     }
     if (center) Xi <- Xi - rowMeans(Xi)
-    C <- .symmetrize(tcrossprod(Xi) / (n_time - 1L))
+    C <- .symmetrize(tcrossprod(Xi) / divisor)
     # "auto" picks a per-epoch Ledoit-Wolf intensity from the time samples
     # (observations) of this epoch (channels as features).
     lam <- if (lambda_auto) .lambda_lw(t(Xi)) else lambda
@@ -171,6 +187,12 @@ epoch_covariances <- function(X_tensor, lambda = 0, center = TRUE, shrinkage = N
 #' Euclidean norm of the feature vector equals the Riemannian distance from the
 #' reference.
 #'
+#' @param convention Order of upper-triangular entries. The default
+#'   \code{"R"} reads down columns. \code{"pyriemann"} reads across rows,
+#'   as in pyRiemann's Riemannian tangent map. Both scale off-diagonal
+#'   entries by \code{sqrt(2)}. Use the same reference and channel order
+#'   on both sides when exchanging features.
+#'
 #' @param covs A list of \code{[p x p]} SPD matrices, or a 3D array
 #'   \code{[n, p, p]}.
 #' @param ref Optional reference SPD matrix \code{[p x p]}. If \code{NULL}, the
@@ -187,7 +209,7 @@ epoch_covariances <- function(X_tensor, lambda = 0, center = TRUE, shrinkage = N
 #'
 #' @return A numeric matrix \code{[n x p(p+1)/2]} of tangent-space features.
 #'   The reference and metadata are attached as attributes \code{"reference"},
-#'   \code{"p"}, \code{"eps"}, and \code{"mean_method"}. With positive
+#'   \code{"p"}, \code{"eps"}, \code{"convention"} and \code{"mean_method"}. With positive
 #'   \code{trim}, the \code{"trimming"} attribute records the fraction,
 #'   kept and dropped indices, and distances to the initial mean. All
 #'   input covariances are mapped, including those excluded from the fit.
@@ -214,18 +236,20 @@ tangent_space <- function(covs,
                           tol = 1e-6,
                           max_iter = 50,
                           eps = 1e-12,
-                          trim = 0) {
+                          trim = 0,
+                          convention = c("R", "pyriemann")) {
+  convention <- match.arg(convention)
   mean_method <- match.arg(mean_method)
   .check_mean_controls(tol, max_iter, eps)
   if (is.null(ref)) {
-    cov_list <- .prepare_covs(covs)
+    cov_list <- .prepare_covs(covs, eps = eps)
     fit <- .fit_cov_reference(cov_list, mean_method, tol, max_iter, eps, trim)
     ref <- fit$mean
   } else {
     .check_trim(trim)
     if (trim > 0) stop("trim must be zero when ref is supplied.")
     ref <- .prepare_covs(list(ref))[[1L]]
-    cov_list <- .prepare_covs(covs, colnames(ref))
+    cov_list <- .prepare_covs(covs, colnames(ref), eps = eps)
     if (ncol(ref) != ncol(cov_list[[1]])) stop("ref and covariances must have the same dimensions.")
     if (is.null(colnames(ref))) dimnames(ref) <- dimnames(cov_list[[1]])
   }
@@ -233,14 +257,16 @@ tangent_space <- function(covs,
   ref_inv_half <- .invsqrtm_spd(ref, eps = eps)
 
   len_out <- p * (p + 1) / 2
+  idx <- .upper_tri_index(p, convention)
   mapped <- vapply(cov_list, function(C) {
     M <- ref_inv_half %*% C %*% ref_inv_half
-    .spd_tangent_vec(.logm_spd(.symmetrize(M), eps = eps))
+    .spd_tangent_vec(.logm_spd(.symmetrize(M), eps = eps), idx)
   }, numeric(len_out))
   # vapply returns a plain vector when len_out == 1 (p == 1); force [n x len_out].
   V <- if (len_out == 1L) matrix(mapped, ncol = 1L) else t(mapped)
 
   attr(V, "reference") <- ref
+  attr(V, "convention") <- convention
   attr(V, "eps") <- eps
   attr(V, "p") <- p
   attr(V, "mean_method") <- mean_method
@@ -257,9 +283,15 @@ tangent_space <- function(covs,
 #'   a single numeric vector. If \code{ref} is \code{NULL}, the reference stored
 #'   in \code{attr(V, "reference")} (as returned by \code{tangent_space}) is
 #'   used.
-#' @param ref Optional reference SPD matrix \code{[p x p]}.
+#' @param ref Optional reference SPD matrix \code{[p x p]}. Named channels
+#'   are matched to the reference stored on \code{V}. If that metadata is
+#'   absent, supply the reference in the original feature channel order.
 #' @param eps Relative tolerance for the reference spectrum. By default,
 #'   reuse the tolerance of \code{V}, falling back to \code{1e-12}.
+#' @param convention Upper-triangle order as in \code{\link{tangent_space}}.
+#'   Defaults to the stored order or \code{"R"} for an unmarked input.
+#'   When subsetting drops attributes or importing vectors from Python,
+#'   explicitly supply both the reference and the original convention.
 #'
 #' @return A list of \code{[p x p]} SPD matrices.
 #'
@@ -275,11 +307,18 @@ tangent_space <- function(covs,
 #' max(abs(covs_rec[[1]] - covs[[1]]))
 #'
 #' @export
-untangent_space <- function(V, ref = NULL, eps = NULL) {
+untangent_space <- function(V, ref = NULL, eps = NULL, convention = NULL) {
+  stored <- attr(V, "reference", exact = TRUE)
+  order_used <- attr(V, "convention", exact = TRUE)
+  if (is.null(convention)) convention <- if (is.null(order_used)) "R" else order_used
+  convention <- match.arg(convention, c("R", "pyriemann"))
+  if (!is.null(order_used) && !identical(convention, order_used)) {
+    stop("The requested convention differs from the order stored on V.")
+  }
   if (is.null(eps)) eps <- attr(V, "eps")
   if (is.null(eps)) eps <- 1e-12
   if (is.null(ref)) {
-    ref <- attr(V, "reference")
+    ref <- stored
     if (is.null(ref)) {
       stop("ref is NULL and V has no 'reference' attribute. Provide ref.")
     }
@@ -287,11 +326,11 @@ untangent_space <- function(V, ref = NULL, eps = NULL) {
   if (!is.matrix(ref) || !is.numeric(ref) || nrow(ref) != ncol(ref)) {
     stop("ref must be a square numeric matrix.")
   }
-  ref <- .prepare_covs(list(ref))[[1L]]
+  ref <- .prepare_covs(list(ref), expected = colnames(stored))[[1L]]
   p <- ncol(ref)
   expected_len <- p * (p + 1) / 2
 
-  if (is.vector(V) && !is.list(V)) {
+  if (is.numeric(V) && is.null(dim(V))) {
     V <- matrix(V, nrow = 1L)
   }
   if (!is.matrix(V) || !is.numeric(V)) {
@@ -303,9 +342,13 @@ untangent_space <- function(V, ref = NULL, eps = NULL) {
 
   if (any(!is.finite(V))) stop("V must contain only finite values.")
   ref_half <- .sqrtm_spd(ref, eps = eps)
+  idx <- .upper_tri_index(p, convention)
 
   lapply(seq_len(nrow(V)), function(i) {
-    L <- .spd_tangent_unvec(V[i, ], p)
-    .symmetrize(ref_half %*% .expm_sym(L) %*% ref_half)
+    L <- .spd_tangent_unvec(V[i, ], p, idx)
+    C <- .symmetrize(ref_half %*% .expm_sym(L) %*% ref_half)
+    # Extreme externally supplied coordinates can overflow or underflow.
+    .check_symmetric_pd(C, return_eigen = FALSE)
+    C
   })
 }

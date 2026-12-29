@@ -12,7 +12,8 @@ epoch_covariances(
   cov_estimator = c("empirical", "regularized_tyler"),
   tyler_tol = 1e-06,
   tyler_max_iter = 200,
-  tyler_eps = 1e-06
+  tyler_eps = 1e-06,
+  convention = c("R", "pyriemann")
 )
 }
 \arguments{
@@ -45,6 +46,11 @@ The iteration incorporates this intensity once per step.}
 
 \item{tyler_eps}{Numerical floor for squared Mahalanobis distances in
 the Tyler iterations. Regularized Tyler uses unit-length directions.}
+
+\item{convention}{For empirical covariance, \code{"R"} divides the cross
+product by \code{n_time - 1}. Use \code{"pyriemann"} to divide by
+\code{n_time}, as in pyRiemann's sample covariance estimator (SCM).
+Use \code{center = TRUE, lambda = 0} for centered SCM.}
 }
 \value{
 A list of \code{[n_channels x n_channels]} covariance matrices,
@@ -71,7 +77,7 @@ short <- epoch_covariances(X[, , 1:6], lambda = 0.4,
 \seealso{
 \code{\link{tangent_space}}, \code{\link{recenter}}
 
-Other riemannian: 
+Other riemannian:
 \code{\link{fit_cov_subspace}()},
 \code{\link{riemann_distance}()},
 \code{\link{spd_mean}()},

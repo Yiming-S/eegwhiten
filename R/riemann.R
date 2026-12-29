@@ -50,6 +50,9 @@ riemann_distance <- function(A, B,
   }
   .check_spd_eps(eps)
   pair <- .prepare_covs(list(A, B))
+  # The relative spectrum alone can hide a nearly singular second matrix.
+  # The inverse square root below already checks the first matrix.
+  if (metric == "riemann") .spd_eigen(pair[[2L]], eps, only.values = TRUE)
   .distances_from(pair[[1L]], pair[2L], metric, eps)[[1L]]
 }
 
@@ -65,7 +68,7 @@ riemann_distance <- function(A, B,
   }
   Ai2 <- .invsqrtm_spd(A, eps)
   vapply(covs, function(B) {
-    ev <- .spd_eigen(Ai2 %*% B %*% Ai2, eps)$values
+    ev <- .spd_eigen(Ai2 %*% B %*% Ai2, eps, only.values = TRUE)$values
     sqrt(sum(log(ev)^2))
   }, numeric(1))
 }

@@ -4,7 +4,7 @@
 \alias{untangent_space}
 \title{Map tangent-space vectors back to SPD covariance matrices}
 \usage{
-untangent_space(V, ref = NULL, eps = NULL)
+untangent_space(V, ref = NULL, eps = NULL, convention = NULL)
 }
 \arguments{
 \item{V}{A numeric matrix \code{[n x p(p+1)/2]} of tangent-space features, or
@@ -12,10 +12,17 @@ a single numeric vector. If \code{ref} is \code{NULL}, the reference stored
 in \code{attr(V, "reference")} (as returned by \code{tangent_space}) is
 used.}
 
-\item{ref}{Optional reference SPD matrix \code{[p x p]}.}
+\item{ref}{Optional reference SPD matrix \code{[p x p]}. Named channels
+are matched to the reference stored on \code{V}. If that metadata is
+absent, supply the reference in the original feature channel order.}
 
 \item{eps}{Relative tolerance for the reference spectrum. By default,
 reuse the tolerance of \code{V}, falling back to \code{1e-12}.}
+
+\item{convention}{Upper-triangle order as in \code{\link{tangent_space}}.
+Defaults to the stored order or \code{"R"} for an unmarked input.
+When subsetting drops attributes or importing vectors from Python,
+explicitly supply both the reference and the original convention.}
 }
 \value{
 A list of \code{[p x p]} SPD matrices.
@@ -36,7 +43,7 @@ max(abs(covs_rec[[1]] - covs[[1]]))
 \seealso{
 \code{\link{tangent_space}}
 
-Other riemannian: 
+Other riemannian:
 \code{\link{epoch_covariances}()},
 \code{\link{fit_cov_subspace}()},
 \code{\link{riemann_distance}()},

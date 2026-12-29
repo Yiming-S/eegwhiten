@@ -12,7 +12,10 @@ euclidean_alignment(
   tol = 1e-06,
   max_iter = 50,
   eps = 1e-12,
-  trim = 0
+  trim = 0,
+  lambda = 0,
+  lambda_method = c("oas", "lw"),
+  shrink_target = c("identity", "diagonal")
 )
 }
 \arguments{
@@ -21,7 +24,9 @@ raw data \code{[n_samples x n_channels]} or
 covariance \code{[n_channels x n_channels]}.}
 
 \item{input}{Input interpretation:
-\code{"auto"}, \code{"raw"}, or \code{"cov"}.}
+\code{"auto"}, \code{"raw"}, or \code{"cov"}. Automatic detection
+treats square symmetric matrices as covariances after matching named
+axes. Specify \code{"raw"} for symmetric raw observations.}
 
 \item{mean_method}{Reference covariance mean:
 \code{"riemann"}, \code{"logeuclid"}, or \code{"euclid"}.}
@@ -40,19 +45,35 @@ exceed \code{eps} times the largest for spectral transforms.}
 
 \item{trim}{Fraction in \code{[0, 1)} excluded from reference estimation.
 The default of zero uses all matrices.}
+
+\item{lambda}{Shrinkage intensity in \code{[0, 1]} (default zero), or
+\code{"auto"} for a separate estimate from each raw matrix. Covariance
+inputs require a numeric intensity. Positive shrinkage allows
+positive-semidefinite inputs when the resulting reference and all
+matrices used in spectral transforms are positive-definite.}
+
+\item{lambda_method}{Automatic estimator for the scaled identity target,
+either \code{"oas"} or \code{"lw"}.}
+
+\item{shrink_target}{Shrink each covariance toward a scaled identity
+(\code{"identity"}) or its own diagonal (\code{"diagonal"}). Automatic
+shrinkage toward the diagonal uses the Schaefer-Strimmer estimator.}
 }
 \value{
 A list with:
   \item{aligned}{Aligned matrices.}
   \item{W}{Global alignment matrix \code{C_ref^{-1/2}}.}
   \item{reference_cov}{Reference covariance matrix \code{C_ref}.}
-  \item{covariances}{Covariances used to estimate \code{C_ref}.}
+  \item{covariances}{Covariances after any shrinkage, used to estimate \code{C_ref}.}
   \item{centers}{List of per-matrix centering vectors actually subtracted
     (column means when \code{center = TRUE}, zeros otherwise; \code{NULL}
     entries for covariance input).}
   \item{input_type}{Resolved input type (\code{"raw"} or \code{"cov"}).}
   \item{mean_method}{Mean method used.}
   \item{model}{Alignment model object (class \code{"ea_model"}).
+    The model stores the per-matrix intensities in \code{lambda}, the
+    automatic estimator in \code{lambda_method} (\code{NA} for numeric
+    intensities) and the target in \code{shrink_target}.
     With positive \code{trim}, \code{model$trimming} stores the fraction,
     kept and dropped indices and distances to the initial mean.
     All input matrices are aligned regardless of trimming.}
@@ -61,6 +82,12 @@ A list with:
 Aligns a list of raw EEG matrices or covariance matrices to a global
 reference covariance. This avoids per-matrix independent whitening,
 which can distort between-session/class covariance structure.
+}
+\details{
+Shrinkage precedes trimming and estimation of the shared
+  reference. The fitted transform is applied to the original signals or
+  covariances, so \code{predict()} and \code{inverse_ea()} use the same
+  transformation as the training data.
 }
 \examples{
 set.seed(1)

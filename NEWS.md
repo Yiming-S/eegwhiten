@@ -1,5 +1,26 @@
 # eegwhiten 1.1.0
 
+* `ZCA()` returns the symmetric covariance square root as `Phi` and its
+  row-standardized correlations as `Psi`. Whitening diagnostics report
+  numerical rank and a log determinant of `-Inf` for singular outputs.
+* Alignment recognizes named covariances with reordered axes. EA and
+  recentering apply explicit shrinkage to reference estimation and report
+  the intensity for each input. Omitting `lambda` preserves zero shrinkage
+  in these modes.
+* `untangent_space()` matches a supplied reference to the stored channel
+  order. The optional `convention = "pyriemann"` selects the empirical
+  covariance divisor and tangent coordinate order used by pyRiemann.
+* Unsupervised tuning now counts discarded dimensions as zero-variance
+  outputs. Use `dimension_policy = "retained"` for the previous behavior.
+  `min_explained_var` filters candidates on each training fold.
+* Tuning reuses eligible full-dimensional scores and groups equivalent
+  methods in `distinct_ranking`. The method-level `ranking` remains
+  available. Custom scores and close classification ties use individual
+  fits. If a full-data refit fails, tuning records the failure and tries
+  the next ranked candidate.
+* The installed examples include optional `recipes` and `mlr3pipelines`
+  interfaces. The repository includes a paired R and Python check on
+  held-out PhysioNet EEG recordings.
 * `report_whitening()` returns Markdown text by default. To save a report,
   pass a path such as `file = "whitening-report.md"`. This replaces an
   existing file at that path.

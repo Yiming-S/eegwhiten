@@ -91,6 +91,11 @@ For example, `whiten_model(X_train, method = "PCA", lambda = 0, var_threshold = 
 retains the full numerical rank. A requested `n_comp` above that rank fails.
 Correlation methods require positive channel variances.
 
+`check_whitening(Z)$rank` measures the numerical rank of the sample
+covariance of the transformed rows. When it is below the output dimension,
+`logdet` is `-Inf` and `check_condition(Z)` returns `Inf` for multichannel data.
+This can happen on a short test batch even with a full-rank training model.
+
 When both inputs have channel names, prediction and updates match the
 training order. Missing, unexpected, blank and duplicate labels are rejected.
 If either input has no labels, keep the original column order. For tensors,
@@ -211,7 +216,7 @@ tuned <- auto_tune_whitening(
 )
 
 best_model <- tuned$best_model
-head(tuned$ranking)
+tuned$distinct_ranking
 ```
 
 To hold out entire sessions, supply one fold label per row. Each distinct
@@ -224,11 +229,23 @@ by_session$failures
 ```
 
 Only candidates that succeed on every fold enter the ranking. Supervised
-tuning uses nearest-centroid accuracy. The default unsupervised score is
-`-||cov(Z) - I||_F / sqrt(ncol(Z))`. Use `scoring = "legacy"` to reproduce
-the previous mean-variance and off-diagonal criterion. When comparing output
-dimensions, inspect `ranking$mean_explained_var` alongside the score. It gives
-the mean fraction of the fitted spectrum retained across training folds.
+tuning uses nearest-centroid accuracy. For `p` input channels and `k` retained
+components, the default unsupervised score is
+`-sqrt((||cov(Z) - I_k||_F^2 + p - k) / p)`. Each discarded direction counts
+as a zero-variance output. This prevents a one-component fit from avoiding
+all off-diagonal error at no cost. Higher scores are better.
+
+Use `dimension_policy = "retained"` for the previous score
+`-||cov(Z) - I_k||_F / sqrt(k)`. The separate `scoring = "legacy"` criterion
+uses mean variance and off-diagonal error. To require at least 90% of the
+fitted spectrum on **each training fold**, set `min_explained_var = 0.9`.
+`ranking$mean_explained_var` reports the average across folds.
+
+`ranking` keeps method-level results. `distinct_ranking` groups full-rank
+rotations with the same estimator, shrinkage setting and matching fold
+scores. The default fast path reuses eligible projections. Use
+`fast_tune = FALSE` to refit every candidate. Each table has its own
+`top_n` limit.
 
 To compare covariance estimators on unseen sessions, score the Gaussian
 log density of each held-out row in the original units. Higher scores are
@@ -263,7 +280,16 @@ out_shared <- whiten_batch(X_list, mode = "shared_model", method = "PCA", n_comp
 
 # EA alignment mode
 out_ea <- whiten_batch(X_list, mode = "ea", ea_mean = "logeuclid")
+
+# Estimate a separate shrinkage intensity for each raw matrix
+out_auto <- whiten_batch(X_list, mode = "ea", ea_input = "raw", lambda = "auto")
+vapply(out_auto, function(o) o$lambda, numeric(1))
 ```
+
+The EA and recentering modes keep zero shrinkage when you omit `lambda`.
+Explicit shrinkage changes the reference estimate. The transform still
+acts on the original data. For precomputed covariances supply a numeric
+intensity. Set `ea_input` explicitly for ambiguous square matrices.
 
 ### Euclidean Alignment (EA) model API
 
@@ -309,6 +335,20 @@ X_tensor <- array(rnorm(40 * 8 * 128), dim = c(40, 8, 128))
 covs <- epoch_covariances(X_tensor, lambda = 0.05)
 V <- tangent_space(covs, mean_method = "riemann")  # [40 x p(p+1)/2]
 covs_rec <- untangent_space(V)                     # inverse map
+```
+
+For pyRiemann's centered sample covariance and tangent vector order, use
+`convention = "pyriemann"` in both calls. This divides by the number of
+time points and reads the upper triangle row by row. The R defaults use
+`n - 1` and column order. Use the same channel basis and reference in both
+languages. If subsetting strips matrix attributes, pass the original
+`ref` and `convention` explicitly to `untangent_space()`.
+
+```r
+C <- epoch_covariances(X_tensor, convention = "pyriemann")
+train <- tangent_space(C[1:30], mean_method = "euclid", convention = "pyriemann")
+test <- tangent_space(C[31:40], ref = attr(train, "reference"), convention = "pyriemann")
+restored <- untangent_space(test)
 ```
 
 ### Average referencing and distant trials
@@ -389,6 +429,28 @@ cat(txt)
 report_whitening(tuned, data = X_train, file = "whitening-tuned-report.md")
 ```
 
+## Optional modeling interfaces
+
+The installed examples provide a `recipes` step and an `mlr3pipelines`
+operator. Source the relevant script in each session after installing its
+framework. Both learn the transform on training rows, replace the selected
+predictors and preserve outcomes and other columns.
+
+```r
+source(system.file("examples", "recipes_whiten.R", package = "eegwhiten"))
+rec <- recipes::recipe(y ~ ., data = train_data)
+rec <- step_eegwhiten(rec, C3, Cz, C4, method = "PCA", n_comp = 2)
+fitted <- recipes::prep(rec, training = train_data)
+scores <- recipes::bake(fitted, new_data = test_data)
+```
+
+```r
+source(system.file("examples", "mlr3_whiten.R", package = "eegwhiten"))
+op <- PipeOpEEGWhiten$new(columns = c("C3", "Cz", "C4"))
+whitened_train <- op$train(list(train_task))[[1]]
+whitened_test <- op$predict(list(test_task))[[1]]
+```
+
 ## Testing
 
 Run testthat tests:
@@ -402,6 +464,23 @@ Generate test report markdown:
 ```r
 Rscript tools/generate-test-report.R --output tests/test-report.md
 ```
+
+From a checkout with the current package installed, run these independent
+checks with the relevant optional dependencies:
+
+```sh
+Rscript inst/bench/tuning_regression.R out/tuning-metrics.csv
+Rscript inst/bench/verify_recipes.R
+Rscript inst/bench/verify_mlr3.R
+python3 inst/bench/eegbci.py /path/to/eegmmidb/1.0.0
+```
+
+The last command uses NumPy, MNE, pyRiemann and a local copy of the
+[PhysioNet EEG Motor Movement/Imagery Dataset](https://physionet.org/content/eegmmidb/1.0.0/).
+For subjects S001 to S005 it fits a shared subspace and arithmetic reference
+on runs 4 and 8 and holds out run 12. It compares covariances, tangent
+features and nearest-centroid predictions in the same basis. Agreement
+measures interoperability. The script reports balanced accuracy separately.
 
 ## Notes
 

@@ -638,11 +638,19 @@ unwhiten_fast <- function(model, Z, center = NULL) {
 #'   \item{offdiag_frob}{Frobenius norm of off-diagonal entries.}
 #'   \item{cov_dev_frob}{Frobenius norm of \code{cov(Z) - I} (total deviation
 #'     from identity, including the diagonal).}
-#'   \item{logdet}{Log-determinant of \code{cov(Z)} (0 for perfectly white data).}
+#'   \item{logdet}{Natural log-determinant of \code{cov(Z)}. It is zero for
+#'     the identity and \code{-Inf} for a numerically rank-deficient matrix.}
 #'   \item{whiteness}{Bounded score in \code{[0, 1]}, equal to 1 when
 #'     \code{cov(Z) = I} and decreasing as the data departs from white.}
 #'   \item{dim}{Number of components.}
 #'   \item{cov_matrix}{The sample covariance of \code{Z}.}
+#'   \item{rank}{Numerical rank of \code{cov(Z)}. This counts eigenvalues
+#'     greater than \code{1e-14} times the largest eigenvalue, up to
+#'     \code{nrow(Z) - 1}.}
+#'
+#' @details Diagnostics describe the supplied data. Even if a regularized
+#'   training covariance has full rank, a batch with no more observations
+#'   than components has a singular sample covariance.
 #'
 #' @seealso \code{\link{whiten_model}}, \code{\link{check_condition}}
 #'
@@ -672,7 +680,8 @@ check_whitening <- function(Z) {
   off_norm <- norm(off_diag, type = "F")
 
   cov_dev_frob <- norm(S - diag(d), type = "F")
-  logdet <- as.numeric(determinant(S, logarithm = TRUE)$modulus)
+  spectrum <- .diagnostic_spectrum(S, nrow(Z))
+  logdet <- if (spectrum$rank < d) -Inf else sum(log(spectrum$values))
   rel_dev <- cov_dev_frob / sqrt(d)
   whiteness <- max(0, 1 - rel_dev)
 
@@ -684,7 +693,8 @@ check_whitening <- function(Z) {
     logdet       = logdet,
     whiteness    = whiteness,
     dim          = d,
-    cov_matrix   = S
+    cov_matrix   = S,
+    rank         = spectrum$rank
   )
 }
 

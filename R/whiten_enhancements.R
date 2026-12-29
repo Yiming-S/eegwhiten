@@ -218,17 +218,23 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
 }
 
 # Score a single train/valid split, shared by the full-refit and analytic paths.
-.tune_score <- function(Z_train, Z_valid, y_train, y_valid, scoring, score_fn) {
+.tune_score <- function(Z_train, Z_valid, y_train, y_valid, scoring, score_fn,
+                        check_ties = FALSE, dimension = ncol(Z_valid)) {
   score <- if (identical(scoring, "accuracy")) {
-    if (is.null(score_fn)) score_fn <- .default_supervised_score
-    score_fn(Z_train, y_train, Z_valid, y_valid)
+    if (is.null(score_fn)) {
+      accuracy <- .default_supervised_score(Z_train, y_train, Z_valid, y_valid, check_ties)
+      if (check_ties && is.na(accuracy)) return(NA_real_)
+      accuracy
+    } else {
+      score_fn(Z_train, y_train, Z_valid, y_valid)
+    }
   } else if (!is.null(score_fn)) {
     score_fn(Z_valid)
   } else if (identical(scoring, "legacy")) {
     d <- check_whitening(Z_valid)
     -(abs(d$diag_mean - 1) + d$offdiag_frob)
   } else {
-    .default_whitening_score(Z_valid)
+    .default_whitening_score(Z_valid, dimension)
   }
   if (!is.numeric(score) || length(score) != 1L || !is.finite(score)) {
     stop("Scoring must return one finite numeric value.")
@@ -296,9 +302,8 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
 #' @param seed Optional random seed.
 #' @param scoring With \code{"auto"}, use nearest-centroid \code{"accuracy"}
 #'   when labels are supplied and \code{"unsupervised"} otherwise. The
-#'   unsupervised score is the negative Frobenius norm of the difference
-#'   between the validation covariance and the identity, divided by the
-#'   square root of the output dimension. \code{"legacy"} uses the previous
+#'   unsupervised score measures the deviation of the validation covariance
+#'   from the identity under \code{dimension_policy}. \code{"legacy"} uses the
 #'   negative sum of the absolute mean variance error and the off-diagonal
 #'   Frobenius norm. These two scores need two validation rows per fold.
 #'   \code{"gaussian_loglik"} compares full-dimensional covariance models
@@ -316,23 +321,38 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
 #' @param eig_method Eigen solver backend.
 #' @param fast Logical; fast mode for eigensolver.
 #' @param sign_reference Optional reference vectors for sign stabilization.
-#' @param top_n Number of top configurations retained in the summary table.
+#' @param top_n Maximum number of rows in each of \code{ranking} and
+#'   \code{distinct_ranking}. The two tables are truncated independently.
 #' @param fast_tune Logical; if \code{TRUE} (default), use an analytic shrinkage
 #'   path for \code{"PCA"}, \code{"SVD"} and \code{"ZCA"} (all methods for
 #'   \code{"gaussian_loglik"})
 #'   with empirical or Tyler covariance, \code{shrink_target = "identity"},
-#'   no \code{sample_weight}, and no
-#'   \code{sign_reference}. Each fold's covariance is eigendecomposed once (with
+#'   no \code{sample_weight}, no \code{sign_reference} and a built-in
+#'   rotation-invariant score. Each fold's covariance is eigendecomposed once (with
 #'   an exact base solver, so \code{eig_method} and \code{fast} are not used for
 #'   these candidates) and reused across the entire
 #'   \code{lambda}/\code{n_comp}/\code{var_threshold} grid, which can be
 #'   dramatically faster. Set to \code{FALSE} to force a full model refit per
-#'   candidate. Folds with a nearly isotropic target or numerically singular
-#'   covariance use the full fit to handle eigenvalue ties and rank selection.
+#'   candidate. When the full-dimensional score is rotation invariant, a
+#'   single projection can serve all methods for the same well-conditioned
+#'   covariance. Ambiguous component cuts and numerically singular folds
+#'   use method-specific fits.
 #' @param fold_id Optional numeric, character or factor vector with one fold
 #'   label per row. Each distinct label defines one validation set. Use
 #'   subject or session IDs to hold out entire groups. Each training set
 #'   needs at least two rows and, for supervised scoring, all classes.
+#' @param dimension_policy How the built-in unsupervised score treats
+#'   dimension reduction. For \eqn{p} original and \eqn{k} retained variables,
+#'   \code{"full"} (default) uses
+#'   \eqn{-\sqrt{(\|S-I_k\|_F^2 + p-k)/p}}, where \eqn{S} is the sample
+#'   covariance of the transformed validation rows. This counts each discarded
+#'   coordinate as zero variance. \code{"retained"} uses the previous score
+#'   \eqn{-\|S-I_k\|_F/\sqrt{k}} on the retained coordinates alone. The two
+#'   coincide at full dimension. Other scoring rules are unchanged.
+#' @param min_explained_var Optional minimum fraction of the fitted spectrum
+#'   to retain on every training fold, between 0 (default) and 1. A candidate
+#'   below the floor on any fold is excluded and recorded in \code{failures}.
+#'   For a constraint on the final fit too, use \code{var_threshold_grid}.
 #'
 #' @details For \code{scoring = "gaussian_loglik"}, each fold estimates a
 #'   center \eqn{\mu} and covariance \eqn{S} on the training rows. For a held-out
@@ -347,10 +367,25 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
 #'   directions. All whitening methods give the same density for a fixed
 #'   center and covariance, so one method suffices to compare estimators.
 #'
+#'   Full-dimensional whiteners for the same covariance differ by an
+#'   orthogonal transformation. The built-in \code{"unsupervised"},
+#'   \code{"accuracy"} and \code{"gaussian_loglik"} scores are invariant
+#'   to that rotation. The distinct summary groups such methods only for
+#'   the same estimator and input \code{lambda} with agreeing fold scores.
+#'   Explicit component grids, MCD fits, sign references, legacy scoring
+#'   and custom scoring retain separate rows. The selected method is still
+#'   fitted on the full input, respecting the supplied method order for ties.
+#'
 #' @return A list of class \code{whiten_tune} containing the best model,
-#'   best parameters, cross-validation ranking, the row assignments
+#'   best parameters, the method-level \code{ranking}, a
+#'   \code{distinct_ranking} used for printing and reports, the row assignments
 #'   \code{fold_id}, and a \code{failures} data frame with each failed
-#'   configuration, fold label and error. Only candidates with finite scores
+#'   configuration, fold label and error. If a candidate fails to refit on
+#'   the full data, its failure has \code{fold_id = NA}. It is removed from
+#'   the ranking and the next candidate is tried, even beyond \code{top_n}.
+#'   The \code{equivalent_methods} column
+#'   lists the methods in a group, including the representative, and is empty
+#'   for ungrouped rows. Only candidates with finite scores
 #'   on every fold are ranked. The ranking column \code{mean_explained_var}
 #'   averages the fraction of the fitted spectrum retained across training
 #'   folds (correlation spectrum for PCA-cor, 1 for full dimensions).
@@ -382,6 +417,7 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
 #'   cv_folds = 3, seed = 1, top_n = 4
 #' )
 #' head(tuned$ranking)
+#' tuned$distinct_ranking
 #' # Hold out one entire recording at a time
 #' sessions <- rep(c("A", "B", "C"), each = 50)
 #' auto_tune_whitening(X, methods = "ZCA", fold_id = sessions)
@@ -417,7 +453,9 @@ auto_tune_whitening <- function(X,
                                 sign_reference = NULL,
                                 top_n = 5L,
                                 fast_tune = TRUE,
-                                fold_id = NULL) {
+                                fold_id = NULL,
+                                dimension_policy = c("full", "retained"),
+                                min_explained_var = 0) {
   if (!is.matrix(X) || !is.numeric(X) || any(!is.finite(X))) {
     stop("X must be a finite numeric matrix.")
   }
@@ -430,8 +468,13 @@ auto_tune_whitening <- function(X,
   shrink_target <- match.arg(shrink_target)
   eig_method <- match.arg(eig_method)
   scoring <- match.arg(scoring)
+  dimension_policy <- match.arg(dimension_policy)
+  .check_unit_interval(min_explained_var, "min_explained_var")
   if (!is.logical(fast_tune) || length(fast_tune) != 1L || is.na(fast_tune)) {
     stop("fast_tune must be TRUE or FALSE.")
+  }
+  if (!is.logical(fast) || length(fast) != 1L || is.na(fast)) {
+    stop("fast must be TRUE or FALSE.")
   }
 
   if (!is.null(score_fn) && !is.function(score_fn)) {
@@ -593,22 +636,19 @@ auto_tune_whitening <- function(X,
   # The full Gaussian likelihood uses the original covariance for every
   # rotation, including correlation-based transforms and Cholesky.
   cov_methods <- if (gaussian) methods else c("PCA", "SVD", "ZCA")
-  use_cache <- fast_tune && shrink_target == "identity" && is.null(sample_weight) &&
-    is.null(sign_reference) && any(methods %in% cov_methods)
+  groups <- .tune_rotation_groups(candidates, scoring, score_fn, sign_reference)
+  use_cache <- fast_tune && is.null(score_fn) && scoring != "legacy" &&
+    shrink_target == "identity" && is.null(sample_weight) &&
+    is.null(sign_reference) && (any(methods %in% cov_methods) || anyDuplicated(groups) > 0L) &&
+    (eig_method != "rspectra" || requireNamespace("RSpectra", quietly = TRUE))
   # MCD is stochastic. Regularized Tyler changes the covariance inside each
   # iteration, so its projections cannot be shared across lambda values.
   cache_estimators <- if (use_cache) intersect(cov_estimator_grid, c("empirical", "tyler")) else character()
   need_auto <- any(vapply(lambda_values, is.character, logical(1)))
-  # PCA and SVD have identical configurations and differ only in output
-  # labels. Keep both public rows. Custom scorers can inspect the labels.
-  source_idx <- seq_along(candidates)
-  if (use_cache && is.null(score_fn) && all(c("PCA", "SVD") %in% methods)) {
-    eligible <- vapply(candidates, function(cfg) cfg$cov_estimator %in% cache_estimators, logical(1))
-    labels <- vapply(candidates, function(cfg) cfg$method, character(1))
-    source_idx[eligible & labels == "SVD"] <- which(eligible & labels == "PCA")
-  }
-  unique_idx <- unique(source_idx)
-  restore_order <- match(source_idx, unique_idx)
+  shared <- if (length(cache_estimators)) {
+    Filter(function(ids) length(ids) > 1L && candidates[[ids[1L]]]$cov_estimator %in% cache_estimators,
+           split(seq_along(candidates), groups))
+  } else list()
 
   evaluate_fold <- function(valid_idx) {
     train_idx <- setdiff(seq_len(n), valid_idx)
@@ -627,8 +667,9 @@ auto_tune_whitening <- function(X,
       )
     }
 
-    evaluate <- function(cfg) {
-      entry <- if (cfg$method %in% cov_methods) cache[[cfg$cov_estimator]]
+    evaluate <- function(cfg, share = FALSE, refit = FALSE) {
+      entry <- if (!refit && (share || cfg$method %in% cov_methods)) cache[[cfg$cov_estimator]]
+      if (share && is.null(entry)) return(NULL)
       analytic <- FALSE
       if (!is.null(entry)) {
         require_convergence(entry)
@@ -638,6 +679,18 @@ auto_tune_whitening <- function(X,
         # Let the full fit handle rank reduction and ambiguous eigenspaces.
         analytic <- is.finite(lam) && lam < 1 - 1e-9 && all(is.finite(values)) &&
           max(values) > 0 && min(values) > max(values) * .PD_REL_TOL
+        if (share) {
+          # A well-conditioned covariance also has positive channel variances.
+          # The correlation matrix has largest eigenvalue at most d. Keep a
+          # margin for both rank tests and defer borderline cases to each fit.
+          tol <- max(sqrt(.Machine$double.eps), 2 * d * .PD_REL_TOL)
+          if (any(!is.finite(values)) || max(values) <= 0 || min(values) <= max(values) * tol) {
+            return(NULL)
+          }
+          # Any orthonormal basis works at full rank, even for lambda = 1.
+          cfg$method <- "PCA"
+          analytic <- TRUE
+        }
       }
       if (gaussian) {
         # In the shared orthonormal basis the Mahalanobis term is a sum
@@ -670,15 +723,35 @@ auto_tune_whitening <- function(X,
         if (supervised) Z_train <- stats::predict(fit, X_train)
         Z_valid <- stats::predict(fit, X_valid)
       }
+      if (retained + 1e-12 < min_explained_var) {
+        stop(sprintf("Training fraction %.6g is below min_explained_var %.6g.",
+                     retained, min_explained_var))
+      }
       score <- .tune_score(if (supervised) Z_train, Z_valid, fold_y[train_idx], fold_y[valid_idx],
-                           scoring, score_fn)
+                           scoring, score_fn, check_ties = analytic && supervised,
+                           dimension = if (dimension_policy == "full") d else ncol(Z_valid))
+      if (is.na(score)) {
+        if (share) return(NULL)
+        return(evaluate(cfg, refit = TRUE))
+      }
       c(score, retained)
     }
 
-    evaluated <- lapply(candidates[unique_idx], function(cfg) {
-      tryCatch(evaluate(cfg), error = conditionMessage)
-    })
-    evaluated[restore_order]
+    evaluated <- vector("list", length(candidates))
+    refit <- logical(length(candidates))
+    for (ids in shared) {
+      value <- tryCatch(evaluate(candidates[[ids[1L]]], share = TRUE), error = function(e) NULL)
+      if (is.null(value)) refit[ids] <- TRUE else evaluated[ids] <- list(value)
+    }
+    # If a shared score could not be computed, evaluate each original method.
+    # Correlation methods can remain valid when the covariance rank test fails.
+    remaining <- which(vapply(evaluated, is.null, logical(1)))
+    if (length(remaining)) {
+      evaluated[remaining] <- lapply(remaining, function(i) {
+        tryCatch(evaluate(candidates[[i]], refit = refit[i]), error = conditionMessage)
+      })
+    }
+    evaluated
   }
 
   scores <- matrix(NA_real_, length(candidates), cv_folds)
@@ -726,16 +799,34 @@ auto_tune_whitening <- function(X,
     deviations <- signif(deviations, 12L)
   }
   ordered <- eligible[order(-means, deviations, eligible)]
-  best_cfg <- candidates[[ordered[1L]]]
+  # All folds can succeed even if the full fit fails (e.g. Tyler convergence).
+  # Keep the original fold label type, using NA for a failed full-data fit.
+  for (i in ordered) {
+    best_cfg <- candidates[[i]]
+    best_model <- tryCatch(fit_candidate(best_cfg, X, sample_weight), error = identity)
+    if (!inherits(best_model, "error")) break
+    failure <- ranking[i, , drop = FALSE]
+    failure$fold_id <- fold_labels[NA_integer_]
+    failure$error <- conditionMessage(best_model)
+    failures <- rbind(failures, failure)
+  }
+  if (inherits(best_model, "error")) {
+    stop("All ranked candidates failed on the full data: ", conditionMessage(best_model))
+  }
+  rownames(failures) <- NULL
+  ordered <- ordered[seq.int(match(i, ordered), length(ordered))]
+  distinct <- .distinct_tune_ranking(ranking, ordered, groups, scores, top_n)
   ranking <- ranking[ordered[seq_len(min(top_n, length(ordered)))], , drop = FALSE]
   rownames(ranking) <- NULL
-  best_model <- fit_candidate(best_cfg, X, sample_weight)
 
   out <- list(
     best_model = best_model,
     best_params = best_cfg,
     ranking = ranking,
+    distinct_ranking = distinct,
     scoring = scoring,
+    dimension_policy = if (scoring == "unsupervised" && is.null(score_fn)) dimension_policy,
+    min_explained_var = min_explained_var,
     cv_folds = as.integer(cv_folds),
     seed = seed,
     lambda_method = lambda_method,
@@ -774,12 +865,13 @@ print.whiten_tune <- function(x, ...) {
   if (!is.null(x$score_units)) cat("  score units :", x$score_units, "\n")
   if (!is.null(x$tyler_iterations)) cat("  Tyler iterations:", x$tyler_iterations, "\n")
   if (NROW(x$failures)) {
-    cat("  failed fold evaluations:", nrow(x$failures), "(see $failures)\n")
+    cat("  failed evaluations:", nrow(x$failures), "(see $failures)\n")
   }
-  if (!is.null(x$ranking) && nrow(x$ranking) > 0L) {
-    n_show <- min(5L, nrow(x$ranking))
+  tab <- if (is.null(x$distinct_ranking)) x$ranking else x$distinct_ranking
+  if (NROW(tab)) {
+    n_show <- min(5L, nrow(tab))
     cat("  top", n_show, "configurations:\n")
-    print(x$ranking[seq_len(n_show), , drop = FALSE], row.names = FALSE)
+    print(tab[seq_len(n_show), , drop = FALSE], row.names = FALSE)
   }
   invisible(x)
 }
@@ -906,6 +998,8 @@ report_whitening <- function(model,
   } else {
     lines <- c(
       lines,
+      sprintf("- rank: %d/%d", diagnostics$rank, diagnostics$dim),
+      sprintf("- logdet: %s", fmt(diagnostics$logdet)),
       sprintf("- diag_mean: %s", fmt(diagnostics$diag_mean)),
       sprintf("- diag_min: %s", fmt(min(diagnostics$diag_range))),
       sprintf("- diag_max: %s", fmt(max(diagnostics$diag_range))),
@@ -917,25 +1011,31 @@ report_whitening <- function(model,
   if (!is.null(tune_obj)) {
     lines <- c(lines, "", "## Tuning Summary", "")
     lines <- c(lines, sprintf("- Scoring: %s", tune_obj$scoring))
+    if (!is.null(tune_obj$dimension_policy)) {
+      lines <- c(lines, sprintf("- Dimension policy: %s", tune_obj$dimension_policy))
+    }
+    if (isTRUE(tune_obj$min_explained_var > 0)) {
+      lines <- c(lines, sprintf("- Minimum retained fraction per fold: %s", fmt(tune_obj$min_explained_var)))
+    }
     if (identical(tune_obj$scoring, "gaussian_loglik")) {
       lines <- c(lines, "- Mean held-out log density in original channel space (nats per observation, equal fold weights)")
     }
     lines <- c(lines, sprintf("- CV folds: %s", tune_obj$cv_folds))
     if (NROW(tune_obj$failures)) {
-      lines <- c(lines, sprintf("- Failed fold evaluations: %d (see `failures` in the tuning result)",
+      lines <- c(lines, sprintf("- Failed evaluations: %d (see `failures` in the tuning result)",
                                 nrow(tune_obj$failures)))
     }
     lines <- c(lines, "")
 
-    tab <- tune_obj$ranking
+    tab <- if (is.null(tune_obj$distinct_ranking)) tune_obj$ranking else tune_obj$distinct_ranking
     if (is.null(tab) || nrow(tab) == 0L) {
       lines <- c(lines, "No ranking rows available.")
     } else {
-      lines <- c(lines, "| method | n_comp | var_threshold | lambda | cov_estimator | mean_score | sd_score | n_success | mean_explained_var |")
-      lines <- c(lines, "|---|---:|---:|---|---|---:|---:|---:|---:|")
+      lines <- c(lines, "| method | n_comp | var_threshold | lambda | cov_estimator | mean_score | sd_score | n_success | mean_explained_var | equivalent_methods |")
+      lines <- c(lines, "|---|---:|---:|---|---|---:|---:|---:|---:|---|")
       for (i in seq_len(nrow(tab))) {
         lines <- c(lines, sprintf(
-          "| %s | %s | %s | %s | %s | %s | %s | %s | %s |",
+          "| %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |",
           fmt(tab$method[[i]]),
           fmt(tab$n_comp[[i]]),
           fmt(tab$var_threshold[[i]]),
@@ -944,7 +1044,8 @@ report_whitening <- function(model,
           fmt(tab$mean_score[[i]]),
           fmt(tab$sd_score[[i]]),
           fmt(tab$n_success[[i]]),
-          if (is.null(tab$mean_explained_var)) "NA" else fmt(tab$mean_explained_var[[i]])
+          if (is.null(tab$mean_explained_var)) "NA" else fmt(tab$mean_explained_var[[i]]),
+          if (is.null(tab$equivalent_methods)) "" else tab$equivalent_methods[[i]]
         ))
       }
     }

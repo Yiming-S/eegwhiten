@@ -163,9 +163,14 @@ whiten_matrix <- function(X, center = TRUE,
 #' @param var_threshold Numeric in (0, 1]; cumulative explained-variance
 #'   threshold for automatic \code{n_comp} selection.
 #' @param lambda Numeric in [0, 1] or \code{"auto"}; covariance shrinkage
-#'   strength.
+#'   strength. If omitted, \code{"ea"} and \code{"recenter"} use zero
+#'   shrinkage for backward compatibility. In these modes, an explicit
+#'   \code{"auto"} estimates shrinkage separately for each raw matrix.
+#'   Supplied covariances require numeric shrinkage. Other modes default
+#'   to automatic estimation.
 #' @param lambda_method Method used when \code{lambda = "auto"}.
-#'   One of \code{"oas"} or \code{"lw"}.
+#'   One of \code{"oas"} or \code{"lw"} for the identity target.
+#'   The diagonal target uses the Schaefer-Strimmer estimator.
 #' @param shrink_target Covariance shrinkage target; one of \code{"identity"}
 #'   or \code{"diagonal"}. See \code{\link{whiten_model}}.
 #' @param na_action How to handle non-finite values; one of \code{"error"} or
@@ -210,7 +215,14 @@ whiten_matrix <- function(X, center = TRUE,
 #' @param n_cores Integer; number of worker processes when
 #'   \code{parallel = TRUE}.
 #'
-#' @return A list of results as returned by \code{whiten_matrix()}.
+#' @details In \code{"ea"} and \code{"recenter"} modes, shrinkage affects
+#'   reference estimation only. In \code{"ea"} mode it precedes trimming.
+#'   The fitted transform is applied to the original signals or covariances.
+#'
+#' @return A list of results as returned by \code{whiten_matrix()}. In
+#'   \code{"ea"} and \code{"recenter"} modes each entry reports the
+#'   actual \code{lambda}, \code{lambda_method} (\code{NA} for numeric
+#'   intensities) and \code{shrink_target} for that matrix.
 #'
 #' @seealso \code{\link{whiten_matrix}}, \code{\link{whiten_model}},
 #'   \code{\link{euclidean_alignment}} for direct EA access.
@@ -260,6 +272,10 @@ whiten_batch <- function(X_list, center = TRUE,
   cov_estimator <- match.arg(cov_estimator)
   eig_method <- match.arg(eig_method)
   mode <- match.arg(mode)
+  if (mode %in% c("ea", "recenter")) {
+    if (missing(lambda)) lambda <- 0
+    .check_alignment_lambda(lambda)
+  }
   ea_mean <- match.arg(ea_mean)
   ea_input <- match.arg(ea_input)
   .check_trim(ea_trim)
@@ -331,10 +347,10 @@ whiten_batch <- function(X_list, center = TRUE,
     if (any(vapply(weight_list, Negate(is.null), logical(1)))) {
       warning("sample_weight is ignored when mode = 'recenter'.")
     }
-    lam <- if (is.character(lambda)) 0 else lambda
     out <- apply_list(X_list, function(X) {
       input <- .prepare_whiten_rows(X, NULL, na_action)
-      rc <- recenter(input$X, reference = NULL, center = center, lambda = lam)
+      rc <- recenter(input$X, center = center, lambda = lambda,
+                     lambda_method = lambda_method, shrink_target = shrink_target)
       list(
         Z = rc$Z,
         kept_rows = input$kept_rows,
@@ -344,8 +360,9 @@ whiten_batch <- function(X_list, center = TRUE,
         n_comp = NULL,
         var_threshold = NULL,
         explained_var = NA_real_,
-        lambda = lam,
-        lambda_method = NA_character_,
+        lambda = rc$lambda,
+        lambda_method = rc$lambda_method,
+        shrink_target = rc$shrink_target,
         model = NULL
       )
     })
@@ -364,7 +381,10 @@ whiten_batch <- function(X_list, center = TRUE,
       center = center,
       tol = ea_tol,
       max_iter = ea_max_iter,
-      trim = ea_trim
+      trim = ea_trim,
+      lambda = lambda,
+      lambda_method = lambda_method,
+      shrink_target = shrink_target
     )
     
     out <- apply_list(seq_along(ea$aligned), function(i) {
@@ -378,8 +398,9 @@ whiten_batch <- function(X_list, center = TRUE,
         n_comp = NULL,
         var_threshold = NULL,
         explained_var = NA_real_,
-        lambda = NA_real_,
-        lambda_method = NA_character_,
+        lambda = ea$model$lambda[[i]],
+        lambda_method = ea$model$lambda_method,
+        shrink_target = ea$model$shrink_target,
         model = ea$model
       )
     })

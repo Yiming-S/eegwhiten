@@ -36,10 +36,18 @@ for iterative eigensolvers.}
 recomputing the decomposition.}
 }
 \value{
-A list with some of the elements:
-  \item{W}{ZCA whitening matrix.}
-  \item{Phi}{Loadings in the original space.}
-  \item{Psi}{Standardized loadings.}
+A list of the requested outputs. Each matrix has one row and
+  one column per input channel.
+  \item{W}{When \code{returnW = TRUE}, the symmetric inverse square root
+    of \code{Sigma}. Its rows are the whitening filters.}
+  \item{Phi}{When \code{PhiPsi = TRUE}, the symmetric square root of
+    \code{Sigma}. These loadings are the covariances between the original
+    channels (rows) and the whitened components (columns).}
+  \item{Psi}{When \code{PhiPsi = TRUE}, the corresponding correlations.
+    Each row of \code{Phi} is divided by the channel standard deviation.}
+  \item{decomp}{When \code{return_decomp = TRUE}, a list containing
+    eigenvectors \code{U}, eigenvalues \code{D} and the inverse transform
+    \code{inv_tW}, numerically equal to \code{Phi}.}
 }
 \description{
 Perform ZCA (Zero-phase Component Analysis) whitening on a
