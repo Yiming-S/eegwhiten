@@ -13,7 +13,8 @@
 
 [Documentation](https://yiming-s.github.io/eegwhiten/) ·
 [Tutorial](https://yiming-s.github.io/eegwhiten/articles/eegwhiten-intro.html) ·
-[Function reference](https://yiming-s.github.io/eegwhiten/reference/)
+[Function Reference](https://yiming-s.github.io/eegwhiten/reference/) ·
+[Project Overview](https://yimings.com.cn/portfolio/2024-r-package-eegwhiten/)
 
 Whitening transforms for EEG and multichannel signals using a model-based API:
 fit a whitening model once on training data, then apply the same transform to
@@ -415,4 +416,4 @@ MIT
 
 ---
 
-**Maintainer:** [Yiming Shen](https://yimings.com.cn) · ORCID [0009-0004-6282-3755](https://orcid.org/0009-0004-6282-3755) · Project page: [yimings.com.cn/portfolio/2024-r-package-eegwhiten/](https://yimings.com.cn/portfolio/2024-r-package-eegwhiten/)
+**Maintainer:** [Yiming Shen](https://yimings.com.cn/) · ORCID [0009-0004-6282-3755](https://orcid.org/0009-0004-6282-3755)

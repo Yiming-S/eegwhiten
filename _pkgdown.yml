@@ -3,6 +3,22 @@ url: https://yiming-s.github.io/eegwhiten/
 template:
   bootstrap: 5
 
+authors:
+  Yiming Shen:
+    href: https://yimings.com.cn/
+
+navbar:
+  structure:
+    left: [reference, intro, news, project]
+    right: [search, github, lightswitch]
+  components:
+    intro:
+      text: Get started
+      href: articles/eegwhiten-intro.html
+    project:
+      text: Project
+      href: https://yimings.com.cn/portfolio/2024-r-package-eegwhiten/
+
 reference:
 - title: Whitening models & transforms
   desc: Fit a whitening model, apply it, and invert it.
