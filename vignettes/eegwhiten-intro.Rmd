@@ -457,6 +457,64 @@ txt <- report_whitening(m, data = X_train)
 cat(substr(txt, 1, 280), "...\n")
 ```
 
+## Optional BLAS configuration
+
+R supplies the numerical libraries used by eegwhiten. The package leaves
+both the BLAS implementation and its thread settings alone. Run the
+following checks in each R installation you want to compare.
+
+```{r blas-info, eval=FALSE}
+R.version.string
+packageVersion("eegwhiten")
+sessionInfo()[c("BLAS", "LAPACK")]
+```
+
+- **macOS.** To try Accelerate, select a separate R build linked to that
+  framework. When building R from source, the BLAS configure option is
+  `--with-blas="-framework Accelerate"`. See the
+  [R installation manual](https://cran.r-project.org/doc/manuals/r-release/R-admin.html)
+  and the [R for macOS FAQ](https://mac.r-project.org/man/RMacOSX-FAQ.html).
+- **OpenBLAS.** Start R from a terminal with
+  `OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 R --vanilla` to request one
+  thread. OpenBLAS builds using OpenMP read the second setting. It can
+  affect other OpenMP code in this process. See the
+  [OpenBLAS threading settings](https://www.openmathlib.org/OpenBLAS/docs/runtime_variables/).
+- **Comparisons.** Use the same R version, package version, input matrices
+  and worker count. Start a fresh process for each configuration and check
+  the active libraries. To return to your usual configuration, close that
+  process and start your original R installation.
+
+The example times fitting and predicting together on already estimated
+covariances. It excludes signal preparation. Change `p` and the batch size
+to match your recordings. For short jobs, time several calls per block.
+
+```{r blas-timing, eval=FALSE}
+library(eegwhiten)
+set.seed(42)
+p <- 22L
+trials <- replicate(40, crossprod(matrix(rnorm(128 * p), 128, p)) / 128,
+                    simplify = FALSE)
+cal <- trials[1:20]
+test <- trials[21:40]
+run_batch <- function() {
+  fit <- euclidean_alignment(cal, input = "cov", mean_method = "euclid",
+                             lambda = 0.001)
+  predict(fit$model, test)
+}
+result <- run_batch()
+stopifnot(all(is.finite(unlist(result))))
+seconds <- replicate(7, system.time(for (i in 1:100) run_batch())[["elapsed"]])
+median(seconds) * 1000 / 100  # milliseconds per batch
+```
+
+Save the first run's `result` with `saveRDS(result, "reference.rds")`.
+In the second session, compare with
+`all.equal(readRDS("reference.rds"), result, tolerance = 1e-10)` before
+interpreting the timings. Separate numerical libraries can round differently.
+Small matrices can spend more time in validation than in matrix products.
+For parallel jobs, compare one BLAS thread per worker with your current
+settings to avoid using more CPU threads than intended.
+
 ## References
 
 - He, H., and Wu, D. (2020). [Transfer learning for brain-computer interfaces:

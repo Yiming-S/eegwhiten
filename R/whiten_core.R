@@ -83,8 +83,15 @@ whiten_fit <- function(Sigma,
   }
   if (lambda > 0) {
     # Shrinkage can restore rank, but should not mask an indefinite input.
-    ev <- .check_symmetric_pd(Sigma, require_pd = FALSE)
-    if (min(ev) < -max(ev) * .PD_REL_TOL) stop("Sigma must be positive semidefinite.")
+    .check_symmetric_pd(Sigma, require_pd = FALSE, return_eigen = FALSE)
+    # eigen() and chol() read opposite triangles. For nonzero skew within
+    # tolerance, use exactly the same triangle as the original rank test.
+    # For a single small matrix the extra factorization costs more than
+    # the eigenvalue check it would replace.
+    if (ncol(Sigma) < 16L || !identical(Sigma, t(Sigma)) || .pd_prefix(list(Sigma)) == 0L) {
+      ev <- eigen(Sigma, symmetric = TRUE, only.values = TRUE)$values
+      if (min(ev) < -max(ev) * .PD_REL_TOL) stop("Sigma must be positive semidefinite.")
+    }
   }
   .fit_cov_transform(.shrink_cov(Sigma, lambda), method, n_comp, var_threshold,
                      eig_method, fast, sign_reference, lambda, inverse = FALSE)$W
@@ -94,7 +101,10 @@ whiten_fit <- function(Sigma,
 # same rank, component-selection and sign rules. S already includes shrinkage.
 .fit_cov_transform <- function(S, method, n_comp, var_threshold, eig_method,
                                fast, sign_reference, lambda, inverse = TRUE) {
-  .check_symmetric_pd(S, require_pd = FALSE, return_eigen = FALSE)
+  # Cholesky always needs the full spectrum for the numerical rank check.
+  # Its target is S itself, so reuse the result of the initial validation.
+  cholesky <- method == "Cholesky"
+  ev <- .check_symmetric_pd(S, require_pd = cholesky, return_eigen = cholesky)
   d <- ncol(S)
   reduce <- .is_reduction_method(method)
   use_cor <- method %in% c("PCA-cor", "ZCA-cor")
@@ -107,9 +117,7 @@ whiten_fit <- function(Sigma,
   partial <- reduce && !is.null(n_comp) && n_comp < d && eig_method != "base" &&
     lambda < 1 &&
     tryCatch({ chol(target); TRUE }, error = function(e) FALSE)
-  if (method == "Cholesky") {
-    ev <- .check_symmetric_pd(target, require_pd = TRUE)
-  } else {
+  if (!cholesky) {
     dec <- .eigen_spd(target, k = if (partial) n_comp else d,
                       method = eig_method, fast = fast)
     ev <- dec$values

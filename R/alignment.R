@@ -51,7 +51,13 @@
                           predict_p = predict_p, auto_checked = auto_checked,
                           finite_error = finite_error)
   if (shrink) {
-    .psd_thresholds(inputs, min(eps, 1e-12))
+    # Keep the original indices for spectral diagnostics. A tighter
+    # tolerance always uses eigenvalues, starting with the first trial.
+    psd_eps <- min(eps, 1e-12)
+    checked <- if (psd_eps < 1e-12) 0L else .pd_prefix(inputs)
+    if (checked < length(inputs)) {
+      .psd_thresholds(inputs, psd_eps, seq.int(checked + 1L, length(inputs)))
+    }
     if (!is.null(expected)) inputs <- lapply(inputs, .align_cov_channels, expected = expected)
   }
   inputs

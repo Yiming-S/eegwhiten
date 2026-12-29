@@ -663,6 +663,32 @@
 # .PD_REL_TOL times its largest (i.e. condition number below ~1 / .PD_REL_TOL).
 .PD_REL_TOL <- 1e-14
 
+# Sufficient test for PSD when only a yes/no decision is needed. The caller
+# supplies finite, symmetric matrices of one size. For p channels, p * max|C|
+# bounds the spectral norm. A Cholesky factorization after subtracting a
+# margin on that scale screens out matrices close to the rank boundary.
+# The margin is only for the test. Never factor a shifted matrix for fitting.
+# Return the number of leading matrices certified. If a later trial needs
+# eigenvalues, earlier trials need not be rechecked.
+.pd_prefix <- function(covs) {
+  p <- ncol(covs[[1L]])
+  diagonal <- seq.int(from = 1, by = p + 1, length.out = p)
+  margin <- p * sqrt(.Machine$double.eps)
+  small <- sqrt(.Machine$double.xmin)
+  large <- sqrt(.Machine$double.xmax)
+  tryCatch({
+    for (i in seq_along(covs)) {
+      C <- covs[[i]]
+      if (is.object(C) || !is.double(C)) return(i - 1L)
+      scale <- max(abs(C))
+      if (!is.finite(scale) || scale < small || scale > large) return(i - 1L)
+      C[diagonal] <- C[diagonal] - margin * scale
+      chol.default(C)
+    }
+    length(covs)
+  }, error = function(e) i - 1L)
+}
+
 # Basic check: Sigma must be symmetric; optionally positive-definite
 .check_symmetric_pd <- function(Sigma, tol = 1e-8, require_pd = TRUE, return_eigen = TRUE) {
   if (!is.matrix(Sigma)) stop("Sigma must be a matrix.")

@@ -10,8 +10,8 @@
 }
 
 # Use the same per-matrix tolerance for projection and for EA shrinkage.
-.psd_thresholds <- function(inputs, eps) {
-  vapply(seq_along(inputs), function(i) {
+.psd_thresholds <- function(inputs, eps, indices = seq_along(inputs)) {
+  vapply(indices, function(i) {
     eig <- eigen(inputs[[i]], symmetric = TRUE, only.values = TRUE)$values
     cutoff <- eps * max(eig)
     if (min(eig) < -cutoff) {

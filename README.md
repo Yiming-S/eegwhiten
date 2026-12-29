@@ -51,6 +51,30 @@ devtools::install_github("Yiming-S/eegwhiten")
 pkgload::load_all(".")
 ```
 
+### Optional BLAS configuration
+
+eegwhiten uses the BLAS and LAPACK libraries linked to R. No extra library
+is required. Check the active libraries in a fresh R session.
+
+```r
+sessionInfo()[c("BLAS", "LAPACK")]
+```
+
+For a comparison, use separate R installations with the same R and
+eegwhiten versions. On macOS an R build linked to Apple Accelerate is one
+option. On Linux you can use a build linked to OpenBLAS. To request one
+thread for a single OpenBLAS run from a POSIX shell, use
+
+```sh
+OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1 Rscript --vanilla analysis.R
+```
+
+These variables control threading. The R installation determines the
+library. Compare elapsed times on your own channel counts and check
+numerical agreement before changing your usual setup. See the
+“Optional BLAS configuration” section of the package tutorial
+for a reproducible timing example.
+
 ## Quick Start
 
 ```r

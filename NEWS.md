@@ -1,5 +1,9 @@
 # eegwhiten 1.1.0
 
+* Covariance batches use less overhead for strict Cholesky checks. With
+  shrinkage, a conservative Cholesky test on a temporary copy can avoid
+  full eigenvalue checks. Borderline inputs retain the spectral check.
+  The tutorial describes optional BLAS settings and timing comparisons.
 * `euclidean_alignment()`, `predict()` for EA models and `inverse_ea()`
   accept covariance arrays indexed by trial, row and column. EA checks
   covariance batches once and reuses the same transform across trials.

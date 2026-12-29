@@ -28,7 +28,9 @@
 # eigenvalue of the offending matrix using the usual diagnostic.
 .check_cov_cholesky <- function(covs) {
   tryCatch({
-    for (C in covs) chol(C)
+    for (C in covs) {
+      if (is.object(C)) chol(C) else chol.default(C)
+    }
   }, error = function(e) {
     .check_symmetric_pd(C, require_pd = TRUE, return_eigen = FALSE)
     stop(e)
@@ -67,7 +69,7 @@
       if (is.null(expected) && is.null(predict_p)) expected <- colnames(C)
       matched <- dimnames(C)
     }
-    Ct <- t(C)
+    Ct <- if (is.object(C)) t(C) else t.default(C)
     # Automatic EA detection has already checked symmetry, but the
     # skew within tolerance still needs to be averaged out.
     skew <- if (auto_checked) NULL else max(abs(C - Ct))
