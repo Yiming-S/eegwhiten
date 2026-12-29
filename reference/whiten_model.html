@@ -13,7 +13,7 @@ regularization (shrinkage) and dimensionality reduction."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">eegwhiten</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.0.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -61,7 +61,7 @@ regularization (shrinkage) and dimensionality reduction.</p>
 <span>  lambda <span class="op">=</span> <span class="st">"auto"</span>,</span>
 <span>  lambda_method <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"oas"</span>, <span class="st">"lw"</span><span class="op">)</span>,</span>
 <span>  sample_weight <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  cov_estimator <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"empirical"</span>, <span class="st">"mcd"</span>, <span class="st">"tyler"</span><span class="op">)</span>,</span>
+<span>  cov_estimator <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"empirical"</span>, <span class="st">"mcd"</span>, <span class="st">"tyler"</span>, <span class="st">"regularized_tyler"</span><span class="op">)</span>,</span>
 <span>  tyler_tol <span class="op">=</span> <span class="fl">1e-06</span>,</span>
 <span>  tyler_max_iter <span class="op">=</span> <span class="fl">200</span>,</span>
 <span>  tyler_eps <span class="op">=</span> <span class="fl">1e-06</span>,</span>
@@ -104,11 +104,10 @@ methods.</p></dd>
 
 
 <dt id="arg-lambda">lambda<a class="anchor" aria-label="anchor" href="#arg-lambda"></a></dt>
-<dd><p>Numeric (0 to 1) or <code>"auto"</code>; regularization parameter
-for covariance shrinkage.
-0 = No regularization (Empirical covariance).
-1 = Full shrinkage to target.
-Values between 0 and 1 mix the two. Useful for high-dimensional/low-sample EEG data.</p></dd>
+<dd><p>Numeric in [0, 1] for covariance shrinkage, or <code>"auto"</code>
+for unweighted empirical covariance. Zero leaves the estimate unchanged
+and one gives full shrinkage. For <code>"regularized_tyler"</code>, supply
+a number in (0, 1] and use <code>shrink_target = "identity"</code>.</p></dd>
 
 
 <dt id="arg-lambda-method">lambda_method<a class="anchor" aria-label="anchor" href="#arg-lambda-method"></a></dt>
@@ -122,20 +121,22 @@ One of <code>"oas"</code> or <code>"lw"</code>.</p></dd>
 
 
 <dt id="arg-cov-estimator">cov_estimator<a class="anchor" aria-label="anchor" href="#arg-cov-estimator"></a></dt>
-<dd><p>Covariance estimator; one of <code>"empirical"</code>,
-<code>"mcd"</code>, or <code>"tyler"</code>.</p></dd>
+<dd><p>One of <code>"empirical"</code>, <code>"mcd"</code>,
+<code>"tyler"</code> or <code>"regularized_tyler"</code>. Both Tyler estimators
+require <code>center = TRUE</code>.</p></dd>
 
 
 <dt id="arg-tyler-tol">tyler_tol<a class="anchor" aria-label="anchor" href="#arg-tyler-tol"></a></dt>
-<dd><p>Convergence tolerance for <code>cov_estimator = "tyler"</code>.</p></dd>
+<dd><p>Relative Frobenius tolerance for the Tyler iterations.</p></dd>
 
 
 <dt id="arg-tyler-max-iter">tyler_max_iter<a class="anchor" aria-label="anchor" href="#arg-tyler-max-iter"></a></dt>
-<dd><p>Maximum iterations for Tyler covariance estimation.</p></dd>
+<dd><p>Maximum number of Tyler iterations.</p></dd>
 
 
 <dt id="arg-tyler-eps">tyler_eps<a class="anchor" aria-label="anchor" href="#arg-tyler-eps"></a></dt>
-<dd><p>Numerical stabilization floor for Tyler estimation.</p></dd>
+<dd><p>Numerical floor for squared Mahalanobis distances in
+the Tyler iterations. Regularized Tyler uses unit-length directions.</p></dd>
 
 
 <dt id="arg-eig-method">eig_method<a class="anchor" aria-label="anchor" href="#arg-eig-method"></a></dt>
@@ -173,7 +174,10 @@ a warning).</p></dd>
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>A <code>whiten_model</code> with the fitted transform, <code>channel_names</code>
   (NULL for positional matching) and <code>kept_rows</code> (original row indices
-  of the initial training data retained after omission).</p>
+  of the initial training data retained after omission). For both Tyler
+  estimators, <code>tyler_converged</code> and <code>tyler_iterations</code> record
+  the convergence status and iteration count. If the iteration limit is
+  reached without convergence, the final iterate is returned with a warning.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
@@ -181,6 +185,29 @@ a warning).</p></dd>
   <code>n_comp</code> or <code>var_threshold</code> for PCA, PCA-cor or SVD.
   Only directions above the numerical rank tolerance can be retained.
   Correlation-based methods require positive variances.</p>
+<p>For short windows with more channels than observations,
+  <code>"regularized_tyler"</code> starts at the identity, shrinks each Tyler
+  update toward the identity by <code>lambda</code>, then normalizes the trace
+  to the number of channels (Chen, Wiesel and Hero, 2011, equations 8-9).
+  This completes the shrinkage step. In contrast, <code>"tyler"</code> applies
+  the supplied shrinkage once after estimating the scatter.</p>
+<p>The published iteration estimates shape for centered elliptical data.
+  This implementation subtracts the weighted mean and uses normalized
+  sample weights in the iteration. Zero-weight rows do not contribute.
+  Regularized Tyler skips zero-length centered rows with a warning and
+  requires positive total variance. Both Tyler estimators recover scale
+  using the weighted median of positive squared Mahalanobis distances
+  divided by the median of a chi-squared distribution with one degree
+  of freedom per channel. This Gaussian calibration restores measurement
+  units. The empirical covariance of transformed data can differ from
+  the identity.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="references">References<a class="anchor" aria-label="anchor" href="#references"></a></h2>
+    <p>Chen, Y., Wiesel, A. and Hero, A. O. III (2011).
+  Robust Shrinkage Estimation of High-Dimensional Covariance Matrices.
+  <em>IEEE Transactions on Signal Processing</em>, 59(9), 4097-4107.
+  <a href="https://doi.org/10.1109/TSP.2011.2138698" class="external-link">doi:10.1109/TSP.2011.2138698</a></p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
@@ -216,6 +243,11 @@ a warning).</p></dd>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   n_obs       : 300 </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   updates     : 0 </span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   lambda_mode :auto (oas)</span>
+<span class="r-in"><span></span></span>
+<span class="r-in"><span><span class="va">short</span> <span class="op">&lt;-</span> <span class="fu">whiten_model</span><span class="op">(</span><span class="va">X_train</span><span class="op">[</span><span class="fl">1</span><span class="op">:</span><span class="fl">10</span>, <span class="op">]</span>, method <span class="op">=</span> <span class="st">"ZCA"</span>,</span></span>
+<span class="r-in"><span>                      cov_estimator <span class="op">=</span> <span class="st">"regularized_tyler"</span>, lambda <span class="op">=</span> <span class="fl">0.3</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">short</span><span class="op">$</span><span class="va">tyler_converged</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] TRUE</span>
 <span class="r-in"><span></span></span>
 </code></pre></div>
     </div>

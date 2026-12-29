@@ -17,7 +17,7 @@ euclidean_alignment that lets you align to the Riemannian
 
     <a class="navbar-brand me-2" href="../index.html">eegwhiten</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.0.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -63,7 +63,8 @@ the barycenter <code>M</code> to the identity – a covariance-space alternative
 <span>  metric <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"riemann"</span>, <span class="st">"logeuclid"</span>, <span class="st">"euclid"</span><span class="op">)</span>,</span>
 <span>  tol <span class="op">=</span> <span class="fl">1e-06</span>,</span>
 <span>  max_iter <span class="op">=</span> <span class="fl">50</span>,</span>
-<span>  eps <span class="op">=</span> <span class="fl">1e-12</span></span>
+<span>  eps <span class="op">=</span> <span class="fl">1e-12</span>,</span>
+<span>  trim <span class="op">=</span> <span class="fl">0</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -89,12 +90,19 @@ the barycenter <code>M</code> to the identity – a covariance-space alternative
 <dd><p>Relative tolerance in <code>(0, 1)</code>. The smallest eigenvalue must
 exceed <code>eps</code> times the largest for spectral transforms.</p></dd>
 
+
+<dt id="arg-trim">trim<a class="anchor" aria-label="anchor" href="#arg-trim"></a></dt>
+<dd><p>Fraction in <code>[0, 1)</code> excluded from reference estimation.
+The default of zero uses all matrices.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>An <code>ea_model</code> object (see <code><a href="euclidean_alignment.html">euclidean_alignment</a></code>)
   with the whitening matrix <code>W</code> and reference covariance <code>M</code>; apply
-  it with <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> and invert with <code><a href="inverse_ea.html">inverse_ea</a></code>.</p>
+  it with <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> and invert with <code><a href="inverse_ea.html">inverse_ea</a></code>.
+  For positive <code>trim</code>, <code>trimming</code> records the fraction, indices
+  kept and dropped, and distances to the initial mean.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

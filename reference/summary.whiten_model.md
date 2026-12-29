@@ -30,7 +30,8 @@ summary(object, data = NULL, Z = NULL, ...)
 
 ## Value
 
-An object of class `"summary.whiten_model"`.
+An object of class `"summary.whiten_model"`. For Tyler fits, the summary
+includes `tyler_converged` and `tyler_iterations`.
 
 ## Examples
 

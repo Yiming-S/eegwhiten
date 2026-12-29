@@ -1,32 +1,66 @@
 # Changelog
 
-## eegwhiten (development version)
+## eegwhiten 1.1.0
+
+- [`fit_cov_subspace()`](https://yiming-s.github.io/eegwhiten/reference/fit_cov_subspace.md)
+  learns a common basis for rank-deficient training covariances. Use
+  [`predict()`](https://rdrr.io/r/stats/predict.html) to project new
+  trials and
+  [`lift_cov_subspace()`](https://yiming-s.github.io/eegwhiten/reference/fit_cov_subspace.md)
+  to return to channel coordinates.
+
+- [`spd_mean()`](https://yiming-s.github.io/eegwhiten/reference/spd_mean.md),
+  [`tangent_space()`](https://yiming-s.github.io/eegwhiten/reference/tangent_space.md),
+  [`barycenter_whitener()`](https://yiming-s.github.io/eegwhiten/reference/barycenter_whitener.md)
+  and
+  [`euclidean_alignment()`](https://yiming-s.github.io/eegwhiten/reference/euclidean_alignment.md)
+  accept `trim`. A positive fraction excludes distant trials from
+  reference estimation while retaining every output.
+  `whiten_batch(mode = "ea")` exposes the same option as `ea_trim`.
+
+- `cov_estimator = "regularized_tyler"` applies identity shrinkage at
+  each iteration. Model fitting and
+  [`epoch_covariances()`](https://yiming-s.github.io/eegwhiten/reference/epoch_covariances.md)
+  accept a fixed positive intensity. Fitted Tyler models report
+  convergence and iteration counts.
+
+- `auto_tune_whitening(scoring = "gaussian_loglik")` compares
+  full-dimensional estimates by their held-out Gaussian log density in
+  the original feature space. Tuning excludes unconverged Tyler fits and
+  records failed folds.
 
 - Automatic covariance shrinkage and Tyler estimation now respect
   changes in signal units. Zero-weight rows no longer affect Tyler
   estimation.
+
 - Covariance geometry uses relative spectral tolerances. The Riemannian
   mean reduces its step when needed and warns if it fails to converge.
+
 - Prediction, alignment and updates match named channels. Self-centered
   predictions carry the batch mean for inversion and require at least
   two observations. Row omission returns `kept_rows` for label
   alignment.
+
 - PCA, PCA-cor and SVD accept explicit dimension reduction on
   rank-deficient covariances. Numerical rank limits the retained
   directions.
+
 - Threshold-based updates reselect the dimension unless
   `keep_n_comp = TRUE`. Cumulative unweighted OAS fits refresh the
   shrinkage intensity. The `lambda_update` field records the policy for
   each update.
+
 - Tuning accepts `fold_id` for group holdout, checks class counts,
   excludes incomplete configurations from the ranking and records fold
   errors in `failures`. Ties use the same rule for ranking and
   refitting.
+
 - The default unsupervised score now measures the full covariance
   deviation divided by the square root of the output dimension. Set
   `scoring = "legacy"` for the previous criterion. Nearest-centroid
   scoring avoids the quadratic pairwise distance matrix. Analytic tuning
   reuses fold projections.
+
 - The package citation reads the installed version from its metadata.
 
 ## eegwhiten 1.0.0

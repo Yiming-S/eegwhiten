@@ -14,7 +14,8 @@ euclidean_alignment(
   center = TRUE,
   tol = 1e-06,
   max_iter = 50,
-  eps = 1e-12
+  eps = 1e-12,
+  trim = 0
 )
 ```
 
@@ -53,6 +54,11 @@ euclidean_alignment(
   Relative tolerance in `(0, 1)`. The smallest eigenvalue must exceed
   `eps` times the largest for spectral transforms.
 
+- trim:
+
+  Fraction in `[0, 1)` excluded from reference estimation. The default
+  of zero uses all matrices.
+
 ## Value
 
 A list with:
@@ -89,7 +95,10 @@ A list with:
 
 - model:
 
-  Alignment model object (class `"ea_model"`).
+  Alignment model object (class `"ea_model"`). With positive `trim`,
+  `model$trimming` stores the fraction, kept and dropped indices and
+  distances to the initial mean. All input matrices are aligned
+  regardless of trimming.
 
 ## References
 

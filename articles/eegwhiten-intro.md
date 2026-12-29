@@ -131,8 +131,33 @@ m_diag$shrink_target
 #> [1] "diagonal"
 ```
 
-Robust covariance estimators (`"tyler"`, and `"mcd"` with
-**robustbase**) are available via `cov_estimator`.
+### Regularized Tyler estimation for short windows
+
+With ten observations across sixteen channels, centering limits the
+empirical covariance rank to nine. The regularized Tyler estimator of
+[Chen, Wiesel and Hero (2011)](https://doi.org/10.1109/TSP.2011.2138698)
+shrinks each shape update toward the identity and rescales its trace to
+the number of channels. Use `center = TRUE`,
+`shrink_target = "identity"` and a numeric `lambda` in (0, 1\]. The
+package estimates scale from the median squared Mahalanobis distance
+with Gaussian calibration.
+
+``` r
+
+short <- whiten_model(X_train[1:10, ], method = "ZCA",
+                      cov_estimator = "regularized_tyler", lambda = 0.3)
+short$tyler_converged
+#> [1] TRUE
+short$tyler_iterations
+#> [1] 30
+max(abs(short$W %*% short$cov %*% t(short$W) - diag(16)))
+#> [1] 1.998401e-15
+```
+
+This residual checks the fitted covariance. The sample covariance of ten
+transformed rows still has rank at most nine. The ordinary `"tyler"`
+option applies the requested shrinkage after fitting. The `"mcd"` option
+requires **robustbase**.
 
 ## Spatial filters and patterns
 
@@ -186,6 +211,49 @@ Z <- predict(tuned, X_test)   # uses the best model
 dim(Z)
 #> [1] 120   8
 ```
+
+### Select a covariance estimator by held-out likelihood
+
+The next example divides the training data into five simulated sessions.
+For each session, the other four determine the center and covariance.
+The score averages the held-out Gaussian log densities in the original
+channel space, including the log determinant of the fitted covariance.
+The ranking gives each session equal weight, even for unequal session
+sizes. See [Engemann and Gramfort
+(2015)](https://doi.org/10.1016/j.neuroimage.2014.12.040) for
+likelihood-based covariance model selection in MEG and EEG.
+
+``` r
+
+session <- rep(1:5, each = 60)
+density_fit <- auto_tune_whitening(
+  X_train, methods = "ZCA", scoring = "gaussian_loglik", fold_id = session,
+  cov_estimator_grid = c("empirical", "regularized_tyler"),
+  lambda_grid = c(0.1, 0.3, 0.6)
+)
+density_fit$ranking[, c("cov_estimator", "lambda", "mean_score", "n_success")]
+#>       cov_estimator lambda mean_score n_success
+#> 1 regularized_tyler    0.1  -18.17856         5
+#> 2         empirical    0.1  -18.17898         5
+#> 3 regularized_tyler    0.3  -18.52784         5
+#> 4         empirical    0.3  -18.79632         5
+#> 5 regularized_tyler    0.6  -19.55157         5
+density_fit$failures
+#>  [1] method             n_comp             var_threshold      lambda            
+#>  [5] cov_estimator      mean_score         sd_score           n_success         
+#>  [9] mean_explained_var fold_id            error             
+#> <0 rows> (or 0-length row.names)
+dim(predict(density_fit, X_test))
+#> [1] 120  16
+```
+
+A higher mean score in nats per observation indicates better predictive
+density. Compare the same channels in the same units. Leave the
+dimension grids unset because a truncated transform does not specify a
+density in the discarded directions. One method suffices for a fixed
+center and covariance. An unconverged Tyler fit disqualifies that
+candidate. The selected model is refitted on all training rows before
+predicting the separate test data.
 
 ## Cross-session / cross-subject transfer
 
@@ -283,6 +351,67 @@ max(abs(covs_rec[[1]] - covs[[1]]))
 #> [1] 2.844947e-15
 ```
 
+### Shared subspaces and trimmed training references
+
+After common average referencing, every time sample sums to zero across
+channels. All covariances therefore share a null direction. Estimate the
+leading eigenvectors of the mean training covariance once and reuse that
+basis for each held-out trial, following the projection approach of
+[Sabbagh et
+al. (2020)](https://doi.org/10.1016/j.neuroimage.2020.116893).
+
+``` r
+
+avg <- sweep(X_tensor, c(1, 3), apply(X_tensor, c(1, 3), mean), "-")
+avg[3, , ] <- 5 * avg[3, , ]
+C <- epoch_covariances(avg)
+space <- fit_cov_subspace(C[1:30])
+space$rank
+#> [1] 7
+train_cov <- predict(space, C[1:30])
+test_cov <- predict(space, C[31:40])
+```
+
+An eight-channel montage with one shared null direction retains seven
+directions. Each projected covariance must be positive definite. If
+trials have different null directions, the rank of their average can
+exceed the rank usable by individual trials. Select a lower rank using
+only training data or regularize individual epochs when short windows
+cause the deficiency.
+
+``` r
+
+train <- tangent_space(train_cov, trim = 0.1)
+info <- attr(train, "trimming")
+info$dropped
+#> [1]  3 14 29
+info$distances[info$dropped]
+#> [1] 8.2699404 0.9455116 1.0118878
+test <- tangent_space(test_cov, ref = attr(train, "reference"))
+dim(train)
+#> [1] 30 28
+dim(test)
+#> [1] 10 28
+restored <- lift_cov_subspace(space, untangent_space(test))
+max(abs(restored[[1]] - C[[31]]))
+#> [1] 3.108624e-15
+```
+
+The example increases the amplitude of trial 3 before fitting. With
+`trim = 0.1`, the algorithm computes the initial mean, ranks the 30
+training covariances by their distance to it, then refits the mean once
+using the nearest 27. The mean and the distances use the same metric.
+All trials receive 28 features. Inspect the excluded trials because a
+rare class can also lie far from the mean. For background on robust
+covariance averaging, see [Uehara et
+al. (2017)](https://doi.org/10.1162/NECO_a_00963).
+
+Refit the basis and reference within each training fold. Pass the fixed
+reference to
+[`tangent_space()`](https://yiming-s.github.io/eegwhiten/reference/tangent_space.md)
+on held-out trials. Lifting reconstructs only the part of a covariance
+in the retained subspace.
+
 ### Riemannian distances, means, and barycenter whitening
 
 The geometry primitives behind alignment are available directly.
@@ -306,6 +435,14 @@ Z_bw <- predict(bw, matrix(rnorm(100 * 8), 100, 8))
 dim(Z_bw)
 #> [1] 100   8
 ```
+
+Use `spd_mean(covs, trim = 0.1, return_info = TRUE)` to inspect the
+mean, distances and indices directly. Both
+[`barycenter_whitener()`](https://yiming-s.github.io/eegwhiten/reference/barycenter_whitener.md)
+and
+[`euclidean_alignment()`](https://yiming-s.github.io/eegwhiten/reference/euclidean_alignment.md)
+accept `trim`. In `whiten_batch(mode = "ea")`, set `ea_trim`. The
+default is zero throughout.
 
 `lambda = "auto"` also works with `shrink_target = "diagonal"` (a
 scale-invariant Schaefer-Strimmer intensity), and with `"auto"` inside
@@ -369,7 +506,7 @@ txt <- report_whitening(m, data = X_train, file = NULL)
 cat(substr(txt, 1, 280), "...\n")
 #> # Whitening Report
 #> 
-#> - Generated at: 2026-12-29 02:24:51 UTC
+#> - Generated at: 2026-12-29 02:50:41 UTC
 #> - Method: PCA
 #> - Dimensions: 16 -> 13
 #> - n_comp: 13

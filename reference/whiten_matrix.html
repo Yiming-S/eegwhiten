@@ -13,7 +13,7 @@ model parameters."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">eegwhiten</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.0.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -61,7 +61,7 @@ model parameters.</p>
 <span>  lambda <span class="op">=</span> <span class="st">"auto"</span>,</span>
 <span>  lambda_method <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"oas"</span>, <span class="st">"lw"</span><span class="op">)</span>,</span>
 <span>  sample_weight <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  cov_estimator <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"empirical"</span>, <span class="st">"mcd"</span>, <span class="st">"tyler"</span><span class="op">)</span>,</span>
+<span>  cov_estimator <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"empirical"</span>, <span class="st">"mcd"</span>, <span class="st">"tyler"</span>, <span class="st">"regularized_tyler"</span><span class="op">)</span>,</span>
 <span>  tyler_tol <span class="op">=</span> <span class="fl">1e-06</span>,</span>
 <span>  tyler_max_iter <span class="op">=</span> <span class="fl">200</span>,</span>
 <span>  tyler_eps <span class="op">=</span> <span class="fl">1e-06</span>,</span>
@@ -117,20 +117,23 @@ length <code>nrow(X)</code>.</p></dd>
 
 
 <dt id="arg-cov-estimator">cov_estimator<a class="anchor" aria-label="anchor" href="#arg-cov-estimator"></a></dt>
-<dd><p>Covariance estimator; one of <code>"empirical"</code>,
-<code>"mcd"</code>, or <code>"tyler"</code>.</p></dd>
+<dd><p>One of <code>"empirical"</code>, <code>"mcd"</code>,
+<code>"tyler"</code> or <code>"regularized_tyler"</code>. The last option requires
+<code>center = TRUE</code>, a numeric <code>lambda</code> in (0, 1] and the identity
+target. See <code><a href="whiten_model.html">whiten_model</a></code> for the iteration and scale.</p></dd>
 
 
 <dt id="arg-tyler-tol">tyler_tol<a class="anchor" aria-label="anchor" href="#arg-tyler-tol"></a></dt>
-<dd><p>Convergence tolerance for <code>cov_estimator = "tyler"</code>.</p></dd>
+<dd><p>Relative Frobenius tolerance for the Tyler iterations.</p></dd>
 
 
 <dt id="arg-tyler-max-iter">tyler_max_iter<a class="anchor" aria-label="anchor" href="#arg-tyler-max-iter"></a></dt>
-<dd><p>Maximum iterations for Tyler covariance estimation.</p></dd>
+<dd><p>Maximum number of Tyler iterations.</p></dd>
 
 
 <dt id="arg-tyler-eps">tyler_eps<a class="anchor" aria-label="anchor" href="#arg-tyler-eps"></a></dt>
-<dd><p>Numerical stabilization floor for Tyler estimation.</p></dd>
+<dd><p>Numerical floor for squared Mahalanobis distances in
+the Tyler iterations. Regularized Tyler uses unit-length directions.</p></dd>
 
 
 <dt id="arg-eig-method">eig_method<a class="anchor" aria-label="anchor" href="#arg-eig-method"></a></dt>

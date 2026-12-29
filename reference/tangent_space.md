@@ -15,7 +15,8 @@ tangent_space(
   mean_method = c("riemann", "logeuclid", "euclid"),
   tol = 1e-06,
   max_iter = 50,
-  eps = 1e-12
+  eps = 1e-12,
+  trim = 0
 )
 ```
 
@@ -48,11 +49,21 @@ tangent_space(
   Relative tolerance in `(0, 1)`. The smallest eigenvalue must exceed
   `eps` times the largest for spectral transforms.
 
+- trim:
+
+  Fraction of training covariances excluded when estimating the
+  reference. See
+  [`spd_mean`](https://yiming-s.github.io/eegwhiten/reference/spd_mean.md).
+  Use zero with an explicit `ref`.
+
 ## Value
 
 A numeric matrix `[n x p(p+1)/2]` of tangent-space features. The
 reference and metadata are attached as attributes `"reference"`, `"p"`,
-`"eps"`, and `"mean_method"`.
+`"eps"`, and `"mean_method"`. With positive `trim`, the `"trimming"`
+attribute records the fraction, kept and dropped indices, and distances
+to the initial mean. All input covariances are mapped, including those
+excluded from the fit.
 
 ## Details
 
@@ -75,6 +86,7 @@ geometry. IEEE Transactions on Biomedical Engineering.
 
 Other riemannian:
 [`epoch_covariances()`](https://yiming-s.github.io/eegwhiten/reference/epoch_covariances.md),
+[`fit_cov_subspace()`](https://yiming-s.github.io/eegwhiten/reference/fit_cov_subspace.md),
 [`riemann_distance()`](https://yiming-s.github.io/eegwhiten/reference/riemann_distance.md),
 [`spd_mean()`](https://yiming-s.github.io/eegwhiten/reference/spd_mean.md),
 [`untangent_space()`](https://yiming-s.github.io/eegwhiten/reference/untangent_space.md)

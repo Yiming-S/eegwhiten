@@ -17,7 +17,7 @@ whiten_model(
   lambda = "auto",
   lambda_method = c("oas", "lw"),
   sample_weight = NULL,
-  cov_estimator = c("empirical", "mcd", "tyler"),
+  cov_estimator = c("empirical", "mcd", "tyler", "regularized_tyler"),
   tyler_tol = 1e-06,
   tyler_max_iter = 200,
   tyler_eps = 1e-06,
@@ -58,10 +58,10 @@ whiten_model(
 
 - lambda:
 
-  Numeric (0 to 1) or `"auto"`; regularization parameter for covariance
-  shrinkage. 0 = No regularization (Empirical covariance). 1 = Full
-  shrinkage to target. Values between 0 and 1 mix the two. Useful for
-  high-dimensional/low-sample EEG data.
+  Numeric in \[0, 1\] for covariance shrinkage, or `"auto"` for
+  unweighted empirical covariance. Zero leaves the estimate unchanged
+  and one gives full shrinkage. For `"regularized_tyler"`, supply a
+  number in (0, 1\] and use `shrink_target = "identity"`.
 
 - lambda_method:
 
@@ -73,19 +73,21 @@ whiten_model(
 
 - cov_estimator:
 
-  Covariance estimator; one of `"empirical"`, `"mcd"`, or `"tyler"`.
+  One of `"empirical"`, `"mcd"`, `"tyler"` or `"regularized_tyler"`.
+  Both Tyler estimators require `center = TRUE`.
 
 - tyler_tol:
 
-  Convergence tolerance for `cov_estimator = "tyler"`.
+  Relative Frobenius tolerance for the Tyler iterations.
 
 - tyler_max_iter:
 
-  Maximum iterations for Tyler covariance estimation.
+  Maximum number of Tyler iterations.
 
 - tyler_eps:
 
-  Numerical stabilization floor for Tyler estimation.
+  Numerical floor for squared Mahalanobis distances in the Tyler
+  iterations. Regularized Tyler uses unit-length directions.
 
 - eig_method:
 
@@ -119,7 +121,11 @@ whiten_model(
 
 A `whiten_model` with the fitted transform, `channel_names` (NULL for
 positional matching) and `kept_rows` (original row indices of the
-initial training data retained after omission).
+initial training data retained after omission). For both Tyler
+estimators, `tyler_converged` and `tyler_iterations` record the
+convergence status and iteration count. If the iteration limit is
+reached without convergence, the final iterate is returned with a
+warning.
 
 ## Details
 
@@ -127,6 +133,31 @@ With a rank-deficient covariance, use shrinkage or specify `n_comp` or
 `var_threshold` for PCA, PCA-cor or SVD. Only directions above the
 numerical rank tolerance can be retained. Correlation-based methods
 require positive variances.
+
+For short windows with more channels than observations,
+`"regularized_tyler"` starts at the identity, shrinks each Tyler update
+toward the identity by `lambda`, then normalizes the trace to the number
+of channels (Chen, Wiesel and Hero, 2011, equations 8-9). This completes
+the shrinkage step. In contrast, `"tyler"` applies the supplied
+shrinkage once after estimating the scatter.
+
+The published iteration estimates shape for centered elliptical data.
+This implementation subtracts the weighted mean and uses normalized
+sample weights in the iteration. Zero-weight rows do not contribute.
+Regularized Tyler skips zero-length centered rows with a warning and
+requires positive total variance. Both Tyler estimators recover scale
+using the weighted median of positive squared Mahalanobis distances
+divided by the median of a chi-squared distribution with one degree of
+freedom per channel. This Gaussian calibration restores measurement
+units. The empirical covariance of transformed data can differ from the
+identity.
+
+## References
+
+Chen, Y., Wiesel, A. and Hero, A. O. III (2011). Robust Shrinkage
+Estimation of High-Dimensional Covariance Matrices. *IEEE Transactions
+on Signal Processing*, 59(9), 4097-4107.
+[doi:10.1109/TSP.2011.2138698](https://doi.org/10.1109/TSP.2011.2138698)
 
 ## See also
 
@@ -167,4 +198,9 @@ print(m)
 #>   n_obs       : 300 
 #>   updates     : 0 
 #>   lambda_mode :auto (oas)
+
+short <- whiten_model(X_train[1:10, ], method = "ZCA",
+                      cov_estimator = "regularized_tyler", lambda = 0.3)
+short$tyler_converged
+#> [1] TRUE
 ```

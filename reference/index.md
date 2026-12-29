@@ -88,10 +88,15 @@ Cross-session / cross-subject covariance alignment.
 
 ## Riemannian geometry
 
-Tangent-space mapping for SPD covariance matrices.
+Shared subspaces, reference means and tangent-space mapping.
 
 - [`epoch_covariances()`](https://yiming-s.github.io/eegwhiten/reference/epoch_covariances.md)
   : Per-epoch channel covariance matrices from an EEG tensor
+- [`fit_cov_subspace()`](https://yiming-s.github.io/eegwhiten/reference/fit_cov_subspace.md)
+  [`predict(`*`<cov_subspace>`*`)`](https://yiming-s.github.io/eegwhiten/reference/fit_cov_subspace.md)
+  [`lift_cov_subspace()`](https://yiming-s.github.io/eegwhiten/reference/fit_cov_subspace.md)
+  [`print(`*`<cov_subspace>`*`)`](https://yiming-s.github.io/eegwhiten/reference/fit_cov_subspace.md)
+  : Fit and apply a shared covariance subspace
 - [`tangent_space()`](https://yiming-s.github.io/eegwhiten/reference/tangent_space.md)
   : Map SPD covariance matrices to the tangent space
 - [`untangent_space()`](https://yiming-s.github.io/eegwhiten/reference/untangent_space.md)

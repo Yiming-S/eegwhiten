@@ -13,7 +13,7 @@ recentering."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">eegwhiten</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.0.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -52,7 +52,16 @@ recentering.</p>
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">epoch_covariances</span><span class="op">(</span><span class="va">X_tensor</span>, lambda <span class="op">=</span> <span class="fl">0</span>, center <span class="op">=</span> <span class="cn">TRUE</span>, shrinkage <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">epoch_covariances</span><span class="op">(</span></span>
+<span>  <span class="va">X_tensor</span>,</span>
+<span>  lambda <span class="op">=</span> <span class="fl">0</span>,</span>
+<span>  center <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  shrinkage <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  cov_estimator <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"empirical"</span>, <span class="st">"regularized_tyler"</span><span class="op">)</span>,</span>
+<span>  tyler_tol <span class="op">=</span> <span class="fl">1e-06</span>,</span>
+<span>  tyler_max_iter <span class="op">=</span> <span class="fl">200</span>,</span>
+<span>  tyler_eps <span class="op">=</span> <span class="fl">1e-06</span></span>
+<span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -64,12 +73,13 @@ recentering.</p>
 
 
 <dt id="arg-lambda">lambda<a class="anchor" aria-label="anchor" href="#arg-lambda"></a></dt>
-<dd><p>Numeric in <code>[0, 1]</code> or the string <code>"auto"</code>; optional
-shrinkage of each covariance toward a scaled identity
+<dd><p>For empirical covariances, a number in <code>[0, 1]</code> or
+<code>"auto"</code> controls shrinkage toward a scaled identity
 (<code>(1 - lambda) C + lambda (tr(C)/p) I</code>). <code>"auto"</code> selects a
 per-epoch Ledoit-Wolf intensity from that epoch's time samples. Useful when
 the number of time samples is small relative to the number of channels.
-Defaults to 0 (no shrinkage). When <code>n_time &lt;= n_channels</code>, covariances
+Defaults to 0 (no shrinkage). When <code>center = TRUE</code> and
+<code>n_time &lt;= n_channels</code>, empirical covariances
 are rank-deficient (not positive-definite) unless <code>lambda &gt; 0</code>; a
 warning is emitted in that case.</p></dd>
 
@@ -82,18 +92,41 @@ before computing the covariance.</p></dd>
 <dt id="arg-shrinkage">shrinkage<a class="anchor" aria-label="anchor" href="#arg-shrinkage"></a></dt>
 <dd><p>Deprecated; use <code>lambda</code>.</p></dd>
 
+
+<dt id="arg-cov-estimator">cov_estimator<a class="anchor" aria-label="anchor" href="#arg-cov-estimator"></a></dt>
+<dd><p>Use empirical covariance (default) or
+<code>"regularized_tyler"</code> for the trace-normalized shrinkage iteration
+described in <code><a href="whiten_model.html">whiten_model</a></code>. The latter requires
+<code>center = TRUE</code> and a numeric <code>lambda</code> in <code>(0, 1]</code>.
+The iteration incorporates this intensity once per step.</p></dd>
+
+
+<dt id="arg-tyler-tol">tyler_tol<a class="anchor" aria-label="anchor" href="#arg-tyler-tol"></a></dt>
+<dd><p>Relative Frobenius tolerance for the Tyler iterations.</p></dd>
+
+
+<dt id="arg-tyler-max-iter">tyler_max_iter<a class="anchor" aria-label="anchor" href="#arg-tyler-max-iter"></a></dt>
+<dd><p>Maximum number of Tyler iterations.</p></dd>
+
+
+<dt id="arg-tyler-eps">tyler_eps<a class="anchor" aria-label="anchor" href="#arg-tyler-eps"></a></dt>
+<dd><p>Numerical floor for squared Mahalanobis distances in
+the Tyler iterations. Regularized Tyler uses unit-length directions.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>A list of <code>[n_channels x n_channels]</code> covariance matrices,
   one per trial. They are suitable as
-  <code><a href="tangent_space.html">tangent_space</a></code> input when positive-definite. A flat epoch
-  still has zero covariance after shrinkage.</p>
+  <code><a href="tangent_space.html">tangent_space</a></code> input when positive-definite. An epoch with
+  zero total variance after centering gives a zero empirical covariance
+  and an error with regularized Tyler estimation.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
     <div class="dont-index"><p><code><a href="tangent_space.html">tangent_space</a></code>, <code><a href="recenter.html">recenter</a></code></p>
 <p>Other riemannian:
+<code><a href="fit_cov_subspace.html">fit_cov_subspace()</a></code>,
 <code><a href="riemann_distance.html">riemann_distance()</a></code>,
 <code><a href="spd_mean.html">spd_mean()</a></code>,
 <code><a href="tangent_space.html">tangent_space()</a></code>,
@@ -107,6 +140,8 @@ before computing the covariance.</p></dd>
 <span class="r-in"><span><span class="va">covs</span> <span class="op">&lt;-</span> <span class="fu">epoch_covariances</span><span class="op">(</span><span class="va">X</span>, lambda <span class="op">=</span> <span class="fl">0.05</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/length.html" class="external-link">length</a></span><span class="op">(</span><span class="va">covs</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 20</span>
+<span class="r-in"><span><span class="va">short</span> <span class="op">&lt;-</span> <span class="fu">epoch_covariances</span><span class="op">(</span><span class="va">X</span><span class="op">[</span>, , <span class="fl">1</span><span class="op">:</span><span class="fl">6</span><span class="op">]</span>, lambda <span class="op">=</span> <span class="fl">0.4</span>,</span></span>
+<span class="r-in"><span>                           cov_estimator <span class="op">=</span> <span class="st">"regularized_tyler"</span><span class="op">)</span></span></span>
 <span class="r-in"><span></span></span>
 </code></pre></div>
     </div>

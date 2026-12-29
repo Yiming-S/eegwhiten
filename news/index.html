@@ -7,7 +7,7 @@
 
     <a class="navbar-brand me-2" href="../index.html">eegwhiten</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.0.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -37,15 +37,19 @@
     </div>
 
     <div class="section level2">
-<h2 class="pkg-version" data-toc-text="development version" id="eegwhiten-development-version">eegwhiten (development version)<a class="anchor" aria-label="anchor" href="#eegwhiten-development-version"></a></h2>
-<ul><li>Automatic covariance shrinkage and Tyler estimation now respect changes in signal units. Zero-weight rows no longer affect Tyler estimation.</li>
-<li>Covariance geometry uses relative spectral tolerances. The Riemannian mean reduces its step when needed and warns if it fails to converge.</li>
-<li>Prediction, alignment and updates match named channels. Self-centered predictions carry the batch mean for inversion and require at least two observations. Row omission returns <code>kept_rows</code> for label alignment.</li>
-<li>PCA, PCA-cor and SVD accept explicit dimension reduction on rank-deficient covariances. Numerical rank limits the retained directions.</li>
-<li>Threshold-based updates reselect the dimension unless <code>keep_n_comp = TRUE</code>. Cumulative unweighted OAS fits refresh the shrinkage intensity. The <code>lambda_update</code> field records the policy for each update.</li>
-<li>Tuning accepts <code>fold_id</code> for group holdout, checks class counts, excludes incomplete configurations from the ranking and records fold errors in <code>failures</code>. Ties use the same rule for ranking and refitting.</li>
-<li>The default unsupervised score now measures the full covariance deviation divided by the square root of the output dimension. Set <code>scoring = "legacy"</code> for the previous criterion. Nearest-centroid scoring avoids the quadratic pairwise distance matrix. Analytic tuning reuses fold projections.</li>
-<li>The package citation reads the installed version from its metadata.</li>
+<h2 class="pkg-version" data-toc-text="1.1.0" id="eegwhiten-110">eegwhiten 1.1.0<a class="anchor" aria-label="anchor" href="#eegwhiten-110"></a></h2>
+<ul><li><p><code><a href="../reference/fit_cov_subspace.html">fit_cov_subspace()</a></code> learns a common basis for rank-deficient training covariances. Use <code><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict()</a></code> to project new trials and <code><a href="../reference/fit_cov_subspace.html">lift_cov_subspace()</a></code> to return to channel coordinates.</p></li>
+<li><p><code><a href="../reference/spd_mean.html">spd_mean()</a></code>, <code><a href="../reference/tangent_space.html">tangent_space()</a></code>, <code><a href="../reference/barycenter_whitener.html">barycenter_whitener()</a></code> and <code><a href="../reference/euclidean_alignment.html">euclidean_alignment()</a></code> accept <code>trim</code>. A positive fraction excludes distant trials from reference estimation while retaining every output. <code>whiten_batch(mode = "ea")</code> exposes the same option as <code>ea_trim</code>.</p></li>
+<li><p><code>cov_estimator = "regularized_tyler"</code> applies identity shrinkage at each iteration. Model fitting and <code><a href="../reference/epoch_covariances.html">epoch_covariances()</a></code> accept a fixed positive intensity. Fitted Tyler models report convergence and iteration counts.</p></li>
+<li><p><code>auto_tune_whitening(scoring = "gaussian_loglik")</code> compares full-dimensional estimates by their held-out Gaussian log density in the original feature space. Tuning excludes unconverged Tyler fits and records failed folds.</p></li>
+<li><p>Automatic covariance shrinkage and Tyler estimation now respect changes in signal units. Zero-weight rows no longer affect Tyler estimation.</p></li>
+<li><p>Covariance geometry uses relative spectral tolerances. The Riemannian mean reduces its step when needed and warns if it fails to converge.</p></li>
+<li><p>Prediction, alignment and updates match named channels. Self-centered predictions carry the batch mean for inversion and require at least two observations. Row omission returns <code>kept_rows</code> for label alignment.</p></li>
+<li><p>PCA, PCA-cor and SVD accept explicit dimension reduction on rank-deficient covariances. Numerical rank limits the retained directions.</p></li>
+<li><p>Threshold-based updates reselect the dimension unless <code>keep_n_comp = TRUE</code>. Cumulative unweighted OAS fits refresh the shrinkage intensity. The <code>lambda_update</code> field records the policy for each update.</p></li>
+<li><p>Tuning accepts <code>fold_id</code> for group holdout, checks class counts, excludes incomplete configurations from the ranking and records fold errors in <code>failures</code>. Ties use the same rule for ranking and refitting.</p></li>
+<li><p>The default unsupervised score now measures the full covariance deviation divided by the square root of the output dimension. Set <code>scoring = "legacy"</code> for the previous criterion. Nearest-centroid scoring avoids the quadratic pairwise distance matrix. Analytic tuning reuses fold projections.</p></li>
+<li><p>The package citation reads the installed version from its metadata.</p></li>
 </ul></div>
     <div class="section level2">
 <h2 class="pkg-version" data-toc-text="1.0.0" id="eegwhiten-100">eegwhiten 1.0.0<a class="anchor" aria-label="anchor" href="#eegwhiten-100"></a></h2>

@@ -38,6 +38,7 @@ A list of `[p x p]` SPD matrices.
 
 Other riemannian:
 [`epoch_covariances()`](https://yiming-s.github.io/eegwhiten/reference/epoch_covariances.md),
+[`fit_cov_subspace()`](https://yiming-s.github.io/eegwhiten/reference/fit_cov_subspace.md),
 [`riemann_distance()`](https://yiming-s.github.io/eegwhiten/reference/riemann_distance.md),
 [`spd_mean()`](https://yiming-s.github.io/eegwhiten/reference/spd_mean.md),
 [`tangent_space()`](https://yiming-s.github.io/eegwhiten/reference/tangent_space.md)

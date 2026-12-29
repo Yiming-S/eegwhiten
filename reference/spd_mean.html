@@ -13,7 +13,7 @@ matrices under one of three geometries: the affine-invariant Riemannian
 
     <a class="navbar-brand me-2" href="../index.html">eegwhiten</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.0.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -57,7 +57,9 @@ matrices under one of three geometries: the affine-invariant Riemannian
 <span>  metric <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"riemann"</span>, <span class="st">"logeuclid"</span>, <span class="st">"euclid"</span><span class="op">)</span>,</span>
 <span>  tol <span class="op">=</span> <span class="fl">1e-06</span>,</span>
 <span>  max_iter <span class="op">=</span> <span class="fl">50</span>,</span>
-<span>  eps <span class="op">=</span> <span class="fl">1e-12</span></span>
+<span>  eps <span class="op">=</span> <span class="fl">1e-12</span>,</span>
+<span>  trim <span class="op">=</span> <span class="fl">0</span>,</span>
+<span>  return_info <span class="op">=</span> <span class="cn">FALSE</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -87,12 +89,41 @@ matrices under one of three geometries: the affine-invariant Riemannian
 <dd><p>Relative tolerance in <code>(0, 1)</code>. The smallest eigenvalue must
 exceed <code>eps</code> times the largest for spectral transforms.</p></dd>
 
+
+<dt id="arg-trim">trim<a class="anchor" aria-label="anchor" href="#arg-trim"></a></dt>
+<dd><p>Fraction in <code>[0, 1)</code> excluded from reference estimation.
+The default of zero uses all matrices.</p></dd>
+
+
+<dt id="arg-return-info">return_info<a class="anchor" aria-label="anchor" href="#arg-return-info"></a></dt>
+<dd><p>If <code>TRUE</code>, return the mean and trimming diagnostics.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>A <code>[p x p]</code> SPD matrix. Named inputs are matched to the first
   named covariance. The Riemannian solver shortens steps when the tangent
-  residual stalls and warns if the requested tolerance is not reached.</p>
+  residual stalls and warns if the requested tolerance is not reached.
+  With <code>return_info = TRUE</code>, the result is a list containing
+  <code>mean</code>, <code>trim</code>, the original integer indices <code>kept</code> and
+  <code>dropped</code>, and <code>distances</code> from the initial mean in input order.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
+    <p>First compute the mean of all training covariances. Rank them by
+  distance to this mean using the same metric. Exclude the farthest
+  <code>floor(trim * n)</code> matrices and recompute the mean once. At the
+  cutoff, relative ties within <code>1e-11</code> favor earlier input positions.
+  With just two matrices the mean is their midpoint, so they always tie.
+  Choose the fraction using training data only. A distant observation may
+  be a valid member of a minority class.</p>
+    </div>
+    <div class="section level2">
+    <h2 id="references">References<a class="anchor" aria-label="anchor" href="#references"></a></h2>
+    <p>Uehara, T., Sartori, M., Tanaka, T., and Fiori, S. (2017).
+  Robust averaging of covariances for EEG recordings classification in
+  motor imagery brain-computer interfaces. Neural Computation, 29, 1631-1666.
+  <a href="https://doi.org/10.1162/NECO_a_00963" class="external-link">doi:10.1162/NECO_a_00963</a></p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
@@ -100,6 +131,7 @@ exceed <code>eps</code> times the largest for spectral transforms.</p></dd>
   <code><a href="tangent_space.html">tangent_space</a></code></p>
 <p>Other riemannian:
 <code><a href="epoch_covariances.html">epoch_covariances()</a></code>,
+<code><a href="fit_cov_subspace.html">fit_cov_subspace()</a></code>,
 <code><a href="riemann_distance.html">riemann_distance()</a></code>,
 <code><a href="tangent_space.html">tangent_space()</a></code>,
 <code><a href="untangent_space.html">untangent_space()</a></code></p></div>
@@ -112,6 +144,29 @@ exceed <code>eps</code> times the largest for spectral transforms.</p></dd>
 <span class="r-in"><span><span class="va">M</span> <span class="op">&lt;-</span> <span class="fu">spd_mean</span><span class="op">(</span><span class="va">covs</span>, metric <span class="op">=</span> <span class="st">"riemann"</span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/base/dim.html" class="external-link">dim</a></span><span class="op">(</span><span class="va">M</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span> [1] 4 4</span>
+<span class="r-in"><span><span class="va">training</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="va">covs</span>, <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span><span class="fl">100</span> <span class="op">*</span> <span class="fu"><a href="https://rdrr.io/r/base/diag.html" class="external-link">diag</a></span><span class="op">(</span><span class="fl">4</span><span class="op">)</span><span class="op">)</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">robust</span> <span class="op">&lt;-</span> <span class="fu">spd_mean</span><span class="op">(</span><span class="va">training</span>, trim <span class="op">=</span> <span class="fl">0.2</span>, return_info <span class="op">=</span> <span class="cn">TRUE</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="va">robust</span><span class="op">$</span><span class="va">dropped</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 6</span>
+<span class="r-in"><span><span class="fu"><a href="tangent_space.html">tangent_space</a></span><span class="op">(</span><span class="va">covs</span><span class="op">[</span><span class="fl">1</span><span class="op">:</span><span class="fl">2</span><span class="op">]</span>, ref <span class="op">=</span> <span class="va">robust</span><span class="op">$</span><span class="va">mean</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>             [,1]        [,2]         [,3]         [,4]        [,5]        [,6]</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1,] -0.18773087 -0.01871561 -0.006154497  0.098156319 -0.04331886  0.02386616</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [2,]  0.08364262 -0.09991836 -0.021552672 -0.007568829  0.12253616 -0.12244556</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>             [,7]        [,8]        [,9]      [,10]</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1,] -0.01966543 -0.06632393  0.01562358 0.10855139</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [2,]  0.10739348  0.07025256 -0.02624991 0.01074517</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> attr(,"reference")</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>              [,1]         [,2]         [,3]        [,4]</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1,]  1.039268997 -0.005169692 -0.002215960  0.08692197</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [2,] -0.005169692  1.028186801  0.004154898  0.04239020</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [3,] -0.002215960  0.004154898  1.115651636 -0.05273266</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [4,]  0.086921974  0.042390197 -0.052732665  1.07063338</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> attr(,"eps")</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 1e-12</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> attr(,"p")</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] 4</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> attr(,"mean_method")</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> [1] "riemann"</span>
 <span class="r-in"><span></span></span>
 </code></pre></div>
     </div>

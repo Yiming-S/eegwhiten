@@ -54,6 +54,7 @@ for tensor computing. International Journal of Computer Vision.
 
 Other riemannian:
 [`epoch_covariances()`](https://yiming-s.github.io/eegwhiten/reference/epoch_covariances.md),
+[`fit_cov_subspace()`](https://yiming-s.github.io/eegwhiten/reference/fit_cov_subspace.md),
 [`spd_mean()`](https://yiming-s.github.io/eegwhiten/reference/spd_mean.md),
 [`tangent_space()`](https://yiming-s.github.io/eegwhiten/reference/tangent_space.md),
 [`untangent_space()`](https://yiming-s.github.io/eegwhiten/reference/untangent_space.md)

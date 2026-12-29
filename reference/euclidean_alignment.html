@@ -11,7 +11,7 @@ which can distort between-session/class covariance structure."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">eegwhiten</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.0.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -56,7 +56,8 @@ which can distort between-session/class covariance structure.</p>
 <span>  center <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  tol <span class="op">=</span> <span class="fl">1e-06</span>,</span>
 <span>  max_iter <span class="op">=</span> <span class="fl">50</span>,</span>
-<span>  eps <span class="op">=</span> <span class="fl">1e-12</span></span>
+<span>  eps <span class="op">=</span> <span class="fl">1e-12</span>,</span>
+<span>  trim <span class="op">=</span> <span class="fl">0</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -99,6 +100,11 @@ the first named matrix's channel order.</p></dd>
 <dd><p>Relative tolerance in <code>(0, 1)</code>. The smallest eigenvalue must
 exceed <code>eps</code> times the largest for spectral transforms.</p></dd>
 
+
+<dt id="arg-trim">trim<a class="anchor" aria-label="anchor" href="#arg-trim"></a></dt>
+<dd><p>Fraction in <code>[0, 1)</code> excluded from reference estimation.
+The default of zero uses all matrices.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
@@ -127,7 +133,10 @@ exceed <code>eps</code> times the largest for spectral transforms.</p></dd>
 <dd><p>Mean method used.</p></dd>
 
   <dt>model</dt>
-<dd><p>Alignment model object (class <code>"ea_model"</code>).</p></dd>
+<dd><p>Alignment model object (class <code>"ea_model"</code>).
+    With positive <code>trim</code>, <code>model$trimming</code> stores the fraction,
+    kept and dropped indices and distances to the initial mean.
+    All input matrices are aligned regardless of trimming.</p></dd>
 
 </dl></div>
     <div class="section level2">

@@ -10,8 +10,8 @@
 <script src="deps/bootstrap-5.3.8/bootstrap.bundle.min.js"></script><link href="deps/font-awesome-6.5.2/css/all.min.css" rel="stylesheet">
 <link href="deps/font-awesome-6.5.2/css/v4-shims.min.css" rel="stylesheet">
 <script src="deps/headroom-0.11.0/headroom.min.js"></script><script src="deps/headroom-0.11.0/jQuery.headroom.min.js"></script><script src="deps/bootstrap-toc-1.0.1/bootstrap-toc.min.js"></script><script src="deps/clipboard.js-2.0.11/clipboard.min.js"></script><script src="deps/search-1.0.0/autocomplete.jquery.min.js"></script><script src="deps/search-1.0.0/fuse.min.js"></script><script src="deps/search-1.0.0/mark.min.js"></script><!-- pkgdown --><script src="pkgdown.js"></script><meta property="og:title" content="Whitening Transforms for EEG Covariance Matrices">
-<meta name="description" content="Whitening transforms (PCA, PCA on the correlation matrix, ZCA, ZCA on the correlation matrix, SVD and Cholesky) with a simple fit/transform API for EEG data, where rows are trials/epochs and columns are channels or features. Provides reusable model objects, inverse transforms, covariance shrinkage (Ledoit-Wolf and OAS) and robust covariance estimators, cross-validated hyperparameter tuning, and diagnostics. Also includes cross-session and cross-subject transfer-learning tools (Euclidean alignment and per-domain recentering), Riemannian tangent-space mapping of covariance matrices, and generalized-eigenvalue (&quot;relative&quot;) whitening.">
-<meta property="og:description" content="Whitening transforms (PCA, PCA on the correlation matrix, ZCA, ZCA on the correlation matrix, SVD and Cholesky) with a simple fit/transform API for EEG data, where rows are trials/epochs and columns are channels or features. Provides reusable model objects, inverse transforms, covariance shrinkage (Ledoit-Wolf and OAS) and robust covariance estimators, cross-validated hyperparameter tuning, and diagnostics. Also includes cross-session and cross-subject transfer-learning tools (Euclidean alignment and per-domain recentering), Riemannian tangent-space mapping of covariance matrices, and generalized-eigenvalue (&quot;relative&quot;) whitening.">
+<meta name="description" content="Whitening transforms (PCA, PCA on the correlation matrix, ZCA, ZCA on the correlation matrix, SVD and Cholesky) with a simple fit/transform API for EEG data, where rows are trials/epochs and columns are channels or features. Provides reusable model objects, inverse transforms, covariance shrinkage (Ledoit-Wolf and OAS) and robust covariance estimators including regularized Tyler estimation, cross-validated tuning by held-out Gaussian log likelihood or whitening quality, and diagnostics. Also includes cross-session and cross-subject transfer-learning tools (Euclidean alignment and per-domain recentering), shared subspace projection of rank-deficient covariances, Riemannian tangent-space mapping with optional trimmed reference means, and generalized-eigenvalue (&quot;relative&quot;) whitening.">
+<meta property="og:description" content="Whitening transforms (PCA, PCA on the correlation matrix, ZCA, ZCA on the correlation matrix, SVD and Cholesky) with a simple fit/transform API for EEG data, where rows are trials/epochs and columns are channels or features. Provides reusable model objects, inverse transforms, covariance shrinkage (Ledoit-Wolf and OAS) and robust covariance estimators including regularized Tyler estimation, cross-validated tuning by held-out Gaussian log likelihood or whitening quality, and diagnostics. Also includes cross-session and cross-subject transfer-learning tools (Euclidean alignment and per-domain recentering), shared subspace projection of rank-deficient covariances, Riemannian tangent-space mapping with optional trimmed reference means, and generalized-eigenvalue (&quot;relative&quot;) whitening.">
 </head>
 <body>
     <a href="#main" class="visually-hidden-focusable">Skip to contents</a>
@@ -21,7 +21,7 @@
 
     <a class="navbar-brand me-2" href="index.html">eegwhiten</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.0.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -127,15 +127,14 @@
 </li>
 <li>Weighted fitting with <code>sample_weight</code>; non-finite handling via <code>na_action</code>
 </li>
-<li>Robust covariance estimation: <code>empirical</code>, <code>tyler</code>, <code>mcd</code> (requires <code>robustbase</code>)</li>
+<li>Covariance estimators: <code>empirical</code>, <code>tyler</code>, <code>regularized_tyler</code>, <code>mcd</code> (requires <code>robustbase</code>)</li>
 <li>Incremental updates with optional exponential forgetting: <code>whiten_model_update(..., decay)</code>
 </li>
 <li>Batch modes: independent, shared model, EA alignment, and per-domain <code>recenter</code>
 </li>
 <li>Cross-session helpers: <code><a href="reference/recenter.html">recenter()</a></code>, and <code>predict(..., self_center = TRUE)</code>
 </li>
-<li>Riemannian pipeline: <code><a href="reference/epoch_covariances.html">epoch_covariances()</a></code>, <code><a href="reference/tangent_space.html">tangent_space()</a></code>, <code><a href="reference/untangent_space.html">untangent_space()</a></code>
-</li>
+<li>Riemannian pipeline: shared covariance subspaces, trimmed reference means and tangent-space features</li>
 <li>Relative / generalized-eigenvalue whitening (CSP/xDAWN-style): <code><a href="reference/whiten_relative.html">whiten_relative()</a></code>
 </li>
 <li>Spatial filters and forward patterns: <code><a href="reference/whitening_patterns.html">whitening_patterns()</a></code>
@@ -218,11 +217,16 @@
 <span></span>
 <span><span class="co"># Requires robustbase</span></span>
 <span><span class="co"># m_mcd &lt;- whiten_model(X_train, method = "ZCA", cov_estimator = "mcd", lambda = 0)</span></span></code></pre></div>
+<p>For short windows, <code>regularized_tyler</code> shrinks the shape estimate toward the identity at each iteration. Use centered observations, the identity target and a fixed <code>0 &lt; lambda &lt;= 1</code>. The same estimator is available per trial in <code><a href="reference/epoch_covariances.html">epoch_covariances()</a></code>.</p>
+<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">short</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/whiten_model.html">whiten_model</a></span><span class="op">(</span><span class="va">X_train</span><span class="op">[</span><span class="fl">1</span><span class="op">:</span><span class="fl">10</span>, <span class="op">]</span>, method <span class="op">=</span> <span class="st">"ZCA"</span>,</span>
+<span>                      cov_estimator <span class="op">=</span> <span class="st">"regularized_tyler"</span>, lambda <span class="op">=</span> <span class="fl">0.3</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span>converged <span class="op">=</span> <span class="va">short</span><span class="op">$</span><span class="va">tyler_converged</span>, iterations <span class="op">=</span> <span class="va">short</span><span class="op">$</span><span class="va">tyler_iterations</span><span class="op">)</span></span></code></pre></div>
 </div>
 <div class="section level3">
 <h3 id="automatic-tuning">Automatic tuning<a class="anchor" aria-label="anchor" href="#automatic-tuning"></a>
 </h3>
-<div class="sourceCode" id="cb8"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">tuned</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/auto_tune_whitening.html">auto_tune_whitening</a></span><span class="op">(</span></span>
 <span>  <span class="va">X_train</span>,</span>
 <span>  methods <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"PCA"</span>, <span class="st">"ZCA"</span>, <span class="st">"PCA-cor"</span><span class="op">)</span>,</span>
@@ -236,16 +240,25 @@
 <span><span class="va">best_model</span> <span class="op">&lt;-</span> <span class="va">tuned</span><span class="op">$</span><span class="va">best_model</span></span>
 <span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">tuned</span><span class="op">$</span><span class="va">ranking</span><span class="op">)</span></span></code></pre></div>
 <p>To hold out entire sessions, supply one fold label per row. Each distinct label is held out once. The example uses five consecutive recordings of 60 rows.</p>
-<div class="sourceCode" id="cb9"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">session</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fl">1</span><span class="op">:</span><span class="fl">5</span>, each <span class="op">=</span> <span class="fl">60</span><span class="op">)</span></span>
 <span><span class="va">by_session</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/auto_tune_whitening.html">auto_tune_whitening</a></span><span class="op">(</span><span class="va">X_train</span>, methods <span class="op">=</span> <span class="st">"ZCA"</span>, fold_id <span class="op">=</span> <span class="va">session</span><span class="op">)</span></span>
 <span><span class="va">by_session</span><span class="op">$</span><span class="va">failures</span></span></code></pre></div>
 <p>Only candidates that succeed on every fold enter the ranking. Supervised tuning uses nearest-centroid accuracy. The default unsupervised score is <code>-||cov(Z) - I||_F / sqrt(ncol(Z))</code>. Use <code>scoring = "legacy"</code> to reproduce the previous mean-variance and off-diagonal criterion. When comparing output dimensions, inspect <code>ranking$mean_explained_var</code> alongside the score. It gives the mean fraction of the fitted spectrum retained across training folds.</p>
+<p>To compare covariance estimators on unseen sessions, score the Gaussian log density of each held-out row in the original units. Higher scores are better. Each session has equal weight. Keep all channels and leave both dimension grids unset. One whitening method suffices because rotation does not change the fitted density.</p>
+<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">density_fit</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/auto_tune_whitening.html">auto_tune_whitening</a></span><span class="op">(</span></span>
+<span>  <span class="va">X_train</span>, methods <span class="op">=</span> <span class="st">"ZCA"</span>, scoring <span class="op">=</span> <span class="st">"gaussian_loglik"</span>, fold_id <span class="op">=</span> <span class="va">session</span>,</span>
+<span>  cov_estimator_grid <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"empirical"</span>, <span class="st">"regularized_tyler"</span><span class="op">)</span>,</span>
+<span>  lambda_grid <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">0.1</span>, <span class="fl">0.3</span>, <span class="fl">0.6</span><span class="op">)</span></span>
+<span><span class="op">)</span></span>
+<span><span class="va">density_fit</span><span class="op">$</span><span class="va">ranking</span></span>
+<span><span class="va">Z_test</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">density_fit</span>, <span class="va">X_test</span><span class="op">)</span></span></code></pre></div>
 </div>
 <div class="section level3">
 <h3 id="batch-whitening">Batch whitening<a class="anchor" aria-label="anchor" href="#batch-whitening"></a>
 </h3>
-<div class="sourceCode" id="cb10"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">X_list</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span>
 <span>  <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">200</span> <span class="op">*</span> <span class="fl">16</span><span class="op">)</span>, <span class="fl">200</span>, <span class="fl">16</span><span class="op">)</span>,</span>
 <span>  <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">180</span> <span class="op">*</span> <span class="fl">16</span><span class="op">)</span>, <span class="fl">180</span>, <span class="fl">16</span><span class="op">)</span>,</span>
@@ -264,7 +277,7 @@
 <div class="section level3">
 <h3 id="euclidean-alignment-ea-model-api">Euclidean Alignment (EA) model API<a class="anchor" aria-label="anchor" href="#euclidean-alignment-ea-model-api"></a>
 </h3>
-<div class="sourceCode" id="cb11"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">ea</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/euclidean_alignment.html">euclidean_alignment</a></span><span class="op">(</span><span class="va">X_list</span>, input <span class="op">=</span> <span class="st">"raw"</span>, mean_method <span class="op">=</span> <span class="st">"logeuclid"</span><span class="op">)</span></span>
 <span><span class="va">Z1</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">ea</span><span class="op">$</span><span class="va">model</span>, <span class="va">X_list</span><span class="op">[[</span><span class="fl">1</span><span class="op">]</span><span class="op">]</span><span class="op">)</span></span>
 <span><span class="va">X1_back</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/inverse_ea.html">inverse_ea</a></span><span class="op">(</span><span class="va">ea</span><span class="op">$</span><span class="va">model</span>, <span class="va">Z1</span>, center <span class="op">=</span> <span class="va">ea</span><span class="op">$</span><span class="va">centers</span><span class="op">[[</span><span class="fl">1</span><span class="op">]</span><span class="op">]</span><span class="op">)</span></span></code></pre></div>
@@ -273,7 +286,7 @@
 <h3 id="cross-session-recentering-per-domain-alignment">Cross-session recentering (per-domain alignment)<a class="anchor" aria-label="anchor" href="#cross-session-recentering-per-domain-alignment"></a>
 </h3>
 <p><code><a href="reference/recenter.html">recenter()</a></code> aligns each session/subject by its <em>own</em> covariance, mapping every domain to the identity. Unlike <code><a href="reference/euclidean_alignment.html">euclidean_alignment()</a></code> (a single shared transform from the grand-mean covariance), this removes between-session shift the way Euclidean Alignment (He &amp; Wu, 2019) is meant to.</p>
-<div class="sourceCode" id="cb12"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">X_list</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/list.html" class="external-link">list</a></span><span class="op">(</span></span>
 <span>  <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">200</span> <span class="op">*</span> <span class="fl">16</span><span class="op">)</span>, <span class="fl">200</span>, <span class="fl">16</span><span class="op">)</span>,</span>
 <span>  <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">180</span> <span class="op">*</span> <span class="fl">16</span><span class="op">)</span>, <span class="fl">180</span>, <span class="fl">16</span><span class="op">)</span></span>
@@ -294,17 +307,31 @@
 <h3 id="riemannian-tangent-space">Riemannian tangent space<a class="anchor" aria-label="anchor" href="#riemannian-tangent-space"></a>
 </h3>
 <p>Project per-trial SPD covariances to the tangent space at a reference mean and vectorize them for a downstream linear classifier — the standard Riemannian BCI pipeline.</p>
-<div class="sourceCode" id="cb13"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">X_tensor</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/array.html" class="external-link">array</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">40</span> <span class="op">*</span> <span class="fl">8</span> <span class="op">*</span> <span class="fl">128</span><span class="op">)</span>, dim <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">40</span>, <span class="fl">8</span>, <span class="fl">128</span><span class="op">)</span><span class="op">)</span></span>
 <span><span class="va">covs</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/epoch_covariances.html">epoch_covariances</a></span><span class="op">(</span><span class="va">X_tensor</span>, lambda <span class="op">=</span> <span class="fl">0.05</span><span class="op">)</span></span>
 <span><span class="va">V</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/tangent_space.html">tangent_space</a></span><span class="op">(</span><span class="va">covs</span>, mean_method <span class="op">=</span> <span class="st">"riemann"</span><span class="op">)</span>  <span class="co"># [40 x p(p+1)/2]</span></span>
 <span><span class="va">covs_rec</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/untangent_space.html">untangent_space</a></span><span class="op">(</span><span class="va">V</span><span class="op">)</span>                     <span class="co"># inverse map</span></span></code></pre></div>
 </div>
 <div class="section level3">
+<h3 id="average-referencing-and-distant-trials">Average referencing and distant trials<a class="anchor" aria-label="anchor" href="#average-referencing-and-distant-trials"></a>
+</h3>
+<p>Subtracting the across-channel mean leaves a shared null direction. Fit an orthonormal basis on the training covariances before computing a reference. In this example, eight channels give seven directions and 28 features.</p>
+<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
+<code class="sourceCode R"><span><span class="va">avg</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/sweep.html" class="external-link">sweep</a></span><span class="op">(</span><span class="va">X_tensor</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">3</span><span class="op">)</span>, <span class="fu"><a href="https://rdrr.io/r/base/apply.html" class="external-link">apply</a></span><span class="op">(</span><span class="va">X_tensor</span>, <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">1</span>, <span class="fl">3</span><span class="op">)</span>, <span class="va">mean</span><span class="op">)</span>, <span class="st">"-"</span><span class="op">)</span></span>
+<span><span class="va">C</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/epoch_covariances.html">epoch_covariances</a></span><span class="op">(</span><span class="va">avg</span><span class="op">)</span></span>
+<span><span class="va">space</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/fit_cov_subspace.html">fit_cov_subspace</a></span><span class="op">(</span><span class="va">C</span><span class="op">[</span><span class="fl">1</span><span class="op">:</span><span class="fl">30</span><span class="op">]</span><span class="op">)</span></span>
+<span><span class="va">train</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/tangent_space.html">tangent_space</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">space</span>, <span class="va">C</span><span class="op">[</span><span class="fl">1</span><span class="op">:</span><span class="fl">30</span><span class="op">]</span><span class="op">)</span>, trim <span class="op">=</span> <span class="fl">0.1</span><span class="op">)</span></span>
+<span><span class="fu"><a href="https://rdrr.io/r/base/attr.html" class="external-link">attr</a></span><span class="op">(</span><span class="va">train</span>, <span class="st">"trimming"</span><span class="op">)</span><span class="op">$</span><span class="va">dropped</span></span>
+<span><span class="va">test</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/tangent_space.html">tangent_space</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/predict.html" class="external-link">predict</a></span><span class="op">(</span><span class="va">space</span>, <span class="va">C</span><span class="op">[</span><span class="fl">31</span><span class="op">:</span><span class="fl">40</span><span class="op">]</span><span class="op">)</span>, ref <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/attr.html" class="external-link">attr</a></span><span class="op">(</span><span class="va">train</span>, <span class="st">"reference"</span><span class="op">)</span><span class="op">)</span></span>
+<span><span class="va">restored</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/fit_cov_subspace.html">lift_cov_subspace</a></span><span class="op">(</span><span class="va">space</span>, <span class="fu"><a href="reference/untangent_space.html">untangent_space</a></span><span class="op">(</span><span class="va">test</span><span class="op">)</span><span class="op">)</span></span></code></pre></div>
+<p>Here <code>trim = 0.1</code> excludes the three most distant training trials from the second estimate of the reference. All 30 training rows and all 10 test rows remain available. Fit the basis and reference again inside each training fold when cross-validating a downstream classifier.</p>
+</div>
+<div class="section level3">
 <h3 id="relative--generalized-eigenvalue-whitening">Relative / generalized-eigenvalue whitening<a class="anchor" aria-label="anchor" href="#relative--generalized-eigenvalue-whitening"></a>
 </h3>
 <p>Whiten one covariance by another (e.g. signal vs. noise), the basis of CSP and xDAWN.</p>
-<div class="sourceCode" id="cb14"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">X</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">200</span> <span class="op">*</span> <span class="fl">8</span><span class="op">)</span>, <span class="fl">200</span>, <span class="fl">8</span><span class="op">)</span></span>
 <span><span class="va">Sigma_signal</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/cor.html" class="external-link">cov</a></span><span class="op">(</span><span class="va">X</span><span class="op">)</span></span>
 <span><span class="va">Sigma_noise</span>  <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/stats/cor.html" class="external-link">cov</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">200</span> <span class="op">*</span> <span class="fl">8</span><span class="op">)</span>, <span class="fl">200</span>, <span class="fl">8</span><span class="op">)</span><span class="op">)</span></span>
@@ -316,7 +343,7 @@
 <h3 id="online-updates-with-forgetting">Online updates with forgetting<a class="anchor" aria-label="anchor" href="#online-updates-with-forgetting"></a>
 </h3>
 <p>A model fitted with <code>var_threshold</code> reselects its dimension after each update. Set <code>keep_n_comp = TRUE</code> on an update to keep the current dimension. The update warns if the retained variance then falls below the threshold. Unweighted cumulative updates recompute automatic OAS shrinkage. With forgetting, weights, Ledoit-Wolf or diagonal shrinkage, the model retains the last automatic intensity and warns on the first such update. Inspect <code>m$lambda_update</code> for the policy applied.</p>
-<div class="sourceCode" id="cb15"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">X_stream_1</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">200</span> <span class="op">*</span> <span class="fl">16</span><span class="op">)</span>, <span class="fl">200</span>, <span class="fl">16</span><span class="op">)</span></span>
 <span><span class="va">X_stream_2</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/matrix.html" class="external-link">matrix</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">200</span> <span class="op">*</span> <span class="fl">16</span><span class="op">)</span>, <span class="fl">200</span>, <span class="fl">16</span><span class="op">)</span></span>
 <span></span>
@@ -328,7 +355,7 @@
 <div class="section level2">
 <h2 id="tensor-data-trial--channel--time">Tensor Data (trial × channel × time)<a class="anchor" aria-label="anchor" href="#tensor-data-trial--channel--time"></a>
 </h2>
-<div class="sourceCode" id="cb16"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb19"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="va">X_tensor</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/array.html" class="external-link">array</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/stats/Normal.html" class="external-link">rnorm</a></span><span class="op">(</span><span class="fl">20</span> <span class="op">*</span> <span class="fl">8</span> <span class="op">*</span> <span class="fl">100</span><span class="op">)</span>, dim <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="fl">20</span>, <span class="fl">8</span>, <span class="fl">100</span><span class="op">)</span><span class="op">)</span></span>
 <span></span>
 <span><span class="va">m_t</span> <span class="op">&lt;-</span> <span class="fu"><a href="reference/whiten_model_tensor.html">whiten_model_tensor</a></span><span class="op">(</span><span class="va">X_tensor</span>, method <span class="op">=</span> <span class="st">"ZCA"</span>, lambda <span class="op">=</span> <span class="fl">0</span><span class="op">)</span></span>
@@ -339,7 +366,7 @@
 <h2 id="reporting">Reporting<a class="anchor" aria-label="anchor" href="#reporting"></a>
 </h2>
 <p>Generate a markdown report for one model or a tuning result.</p>
-<div class="sourceCode" id="cb17"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb20"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="co"># Model report</span></span>
 <span><span class="fu"><a href="reference/report_whitening.html">report_whitening</a></span><span class="op">(</span><span class="va">m</span>, data <span class="op">=</span> <span class="va">X_train</span>, file <span class="op">=</span> <span class="st">"whitening-report.md"</span><span class="op">)</span></span>
 <span></span>
@@ -350,10 +377,10 @@
 <h2 id="testing">Testing<a class="anchor" aria-label="anchor" href="#testing"></a>
 </h2>
 <p>Run testthat tests:</p>
-<div class="sourceCode" id="cb18"><pre class="downlit sourceCode r">
+<div class="sourceCode" id="cb21"><pre class="downlit sourceCode r">
 <code class="sourceCode R"><span><span class="fu">testthat</span><span class="fu">::</span><span class="fu"><a href="https://testthat.r-lib.org/reference/test_package.html" class="external-link">test_local</a></span><span class="op">(</span><span class="op">)</span></span></code></pre></div>
 <p>Generate test report markdown:</p>
-<div class="sourceCode" id="cb19"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb19-1"><a href="#cb19-1" tabindex="-1"></a>Rscript tools<span class="sc">/</span>generate<span class="sc">-</span>test<span class="sc">-</span>report.R <span class="sc">--</span>output tests<span class="sc">/</span>test<span class="sc">-</span>report.md</span></code></pre></div>
+<div class="sourceCode" id="cb22"><pre class="sourceCode r"><code class="sourceCode r"><span id="cb22-1"><a href="#cb22-1" tabindex="-1"></a>Rscript tools<span class="sc">/</span>generate<span class="sc">-</span>test<span class="sc">-</span>report.R <span class="sc">--</span>output tests<span class="sc">/</span>test<span class="sc">-</span>report.md</span></code></pre></div>
 </div>
 <div class="section level2">
 <h2 id="notes">Notes<a class="anchor" aria-label="anchor" href="#notes"></a>

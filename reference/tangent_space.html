@@ -15,7 +15,7 @@ Riemannian pipeline for EEG/BCI."></head><body>
 
     <a class="navbar-brand me-2" href="../index.html">eegwhiten</a>
 
-    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.0.0</small>
+    <small class="nav-text text-muted me-auto" data-bs-toggle="tooltip" data-bs-placement="bottom" title="">1.1.0</small>
 
 
     <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbar" aria-controls="navbar" aria-expanded="false" aria-label="Toggle navigation">
@@ -61,7 +61,8 @@ Riemannian pipeline for EEG/BCI.</p>
 <span>  mean_method <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"riemann"</span>, <span class="st">"logeuclid"</span>, <span class="st">"euclid"</span><span class="op">)</span>,</span>
 <span>  tol <span class="op">=</span> <span class="fl">1e-06</span>,</span>
 <span>  max_iter <span class="op">=</span> <span class="fl">50</span>,</span>
-<span>  eps <span class="op">=</span> <span class="fl">1e-12</span></span>
+<span>  eps <span class="op">=</span> <span class="fl">1e-12</span>,</span>
+<span>  trim <span class="op">=</span> <span class="fl">0</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -97,12 +98,20 @@ of <code>"riemann"</code> (affine-invariant), <code>"logeuclid"</code>, or
 <dd><p>Relative tolerance in <code>(0, 1)</code>. The smallest eigenvalue must
 exceed <code>eps</code> times the largest for spectral transforms.</p></dd>
 
+
+<dt id="arg-trim">trim<a class="anchor" aria-label="anchor" href="#arg-trim"></a></dt>
+<dd><p>Fraction of training covariances excluded when estimating the
+reference. See <code><a href="spd_mean.html">spd_mean</a></code>. Use zero with an explicit <code>ref</code>.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>A numeric matrix <code>[n x p(p+1)/2]</code> of tangent-space features.
   The reference and metadata are attached as attributes <code>"reference"</code>,
-  <code>"p"</code>, <code>"eps"</code>, and <code>"mean_method"</code>.</p>
+  <code>"p"</code>, <code>"eps"</code>, and <code>"mean_method"</code>. With positive
+  <code>trim</code>, the <code>"trimming"</code> attribute records the fraction,
+  kept and dropped indices, and distances to the initial mean. All
+  input covariances are mapped, including those excluded from the fit.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
@@ -123,6 +132,7 @@ Transactions on Biomedical Engineering.</p>
     <div class="dont-index"><p><code><a href="untangent_space.html">untangent_space</a></code>, <code><a href="epoch_covariances.html">epoch_covariances</a></code></p>
 <p>Other riemannian:
 <code><a href="epoch_covariances.html">epoch_covariances()</a></code>,
+<code><a href="fit_cov_subspace.html">fit_cov_subspace()</a></code>,
 <code><a href="riemann_distance.html">riemann_distance()</a></code>,
 <code><a href="spd_mean.html">spd_mean()</a></code>,
 <code><a href="untangent_space.html">untangent_space()</a></code></p></div>

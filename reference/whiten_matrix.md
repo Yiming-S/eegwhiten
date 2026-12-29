@@ -17,7 +17,7 @@ whiten_matrix(
   lambda = "auto",
   lambda_method = c("oas", "lw"),
   sample_weight = NULL,
-  cov_estimator = c("empirical", "mcd", "tyler"),
+  cov_estimator = c("empirical", "mcd", "tyler", "regularized_tyler"),
   tyler_tol = 1e-06,
   tyler_max_iter = 200,
   tyler_eps = 1e-06,
@@ -69,19 +69,24 @@ whiten_matrix(
 
 - cov_estimator:
 
-  Covariance estimator; one of `"empirical"`, `"mcd"`, or `"tyler"`.
+  One of `"empirical"`, `"mcd"`, `"tyler"` or `"regularized_tyler"`. The
+  last option requires `center = TRUE`, a numeric `lambda` in (0, 1\]
+  and the identity target. See
+  [`whiten_model`](https://yiming-s.github.io/eegwhiten/reference/whiten_model.md)
+  for the iteration and scale.
 
 - tyler_tol:
 
-  Convergence tolerance for `cov_estimator = "tyler"`.
+  Relative Frobenius tolerance for the Tyler iterations.
 
 - tyler_max_iter:
 
-  Maximum iterations for Tyler covariance estimation.
+  Maximum number of Tyler iterations.
 
 - tyler_eps:
 
-  Numerical stabilization floor for Tyler estimation.
+  Numerical floor for squared Mahalanobis distances in the Tyler
+  iterations. Regularized Tyler uses unit-length directions.
 
 - eig_method:
 
