@@ -1,8 +1,8 @@
 # Check Condition Number of Data Matrix
 
 Computes the condition number of the sample covariance matrix of `X`,
-defined as the ratio of the largest to smallest positive eigenvalue.
-High values indicate ill-conditioning.
+defined as the ratio of the largest to smallest eigenvalue. High values
+indicate ill-conditioning.
 
 ## Usage
 
@@ -18,8 +18,8 @@ check_condition(X)
 
 ## Value
 
-The condition number (a single positive numeric value, or `Inf` if no
-positive eigenvalues exist).
+The condition number (a single positive numeric value, or `Inf` for a
+numerically rank-deficient covariance).
 
 ## See also
 

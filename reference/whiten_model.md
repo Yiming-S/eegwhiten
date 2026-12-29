@@ -117,7 +117,16 @@ whiten_model(
 
 ## Value
 
-An object of class `"whiten_model"`.
+A `whiten_model` with the fitted transform, `channel_names` (NULL for
+positional matching) and `kept_rows` (original row indices of the
+initial training data retained after omission).
+
+## Details
+
+With a rank-deficient covariance, use shrinkage or specify `n_comp` or
+`var_threshold` for PCA, PCA-cor or SVD. Only directions above the
+numerical rank tolerance can be retained. Correlation-based methods
+require positive variances.
 
 ## See also
 

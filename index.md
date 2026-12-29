@@ -68,44 +68,30 @@ diag$diag_mean
 X_test_rec <- unwhiten(m, Z_test)
 ```
 
-## Why whiten?
+## What whitening does
 
-Electrodes that sit near each other pick up a lot of the same signal, so
-EEG channels are usually heavily correlated, and a few channels carry
-far more variance than the rest. Feed that raw data into a
-distance-based method, a clustering step, ICA, or many classifiers, and
-those few loud, redundant channels quietly take over. “Distance” ends up
-meaning something different in every direction.
+A fitted transform `W` maps the fitted covariance `S` to the identity on
+the retained components. You can check this directly with
+`m$W %*% m$cov %*% t(m$W)`. With empirical covariance and no shrinkage,
+the training sample covariance of centered, whitened data is also the
+identity. On held-out data, or with shrinkage, use
+[`check_whitening()`](https://yiming-s.github.io/eegwhiten/reference/check_whitening.md)
+to measure the remaining covariance error. Evaluate any effect on
+classification with held-out subjects or sessions.
 
-Whitening is a single linear transform that fixes both problems at once.
-It rescales every direction to the same variance and removes the
-correlation between channels. Picture the data as a stretched, tilted
-cloud of points; whitening turns it into a round ball of unit size,
-where every direction counts equally and the channels no longer track
-each other. In numbers, the covariance becomes the identity matrix (that
-is the before-and-after picture in the gallery below).
+If the covariance is rank deficient, use positive shrinkage for a full
+transform or select the positive subspace with PCA, PCA-cor or SVD. For
+example,
+`whiten_model(X_train, method = "PCA", lambda = 0, var_threshold = 1)`
+retains the full numerical rank. A requested `n_comp` above that rank
+fails. Correlation methods require positive channel variances.
 
-Why that helps:
-
-- **Distances and linear models stop being skewed.** Whitening is the
-  same operation as switching from plain Euclidean distance to
-  Mahalanobis distance, which accounts for scale and correlation.
-  Nearest-centroid, k-means, k-NN, and linear classifiers all behave
-  better on whitened features.
-- **It is the standard first step for ICA, CSP, and Riemannian
-  pipelines,** which assume equal-variance, decorrelated inputs.
-- **It helps models carry over between sessions and subjects.** Every
-  recording has its own electrode contact, noise, and montage, which
-  shows up as a differently shaped covariance. Whitening each recording
-  onto a common footing removes much of that nuisance difference, so a
-  model trained today still works on tomorrow’s session (the alignment
-  figure below shows this).
-- **It keeps the numbers stable.** Decorrelated, equal-scale features
-  are easier for the linear algebra and the optimizers that come next.
-
-Put simply: whitening clears away the redundant structure (scale and
-correlation) so the patterns you actually care about, and whatever you
-run next, get a fair and stable start.
+When both inputs have channel names, prediction and updates match the
+training order. Missing, unexpected, blank and duplicate labels are
+rejected. If either input has no labels, keep the original column order.
+For tensors, put the channel names on the second axis. When omitting
+rows, pass weights for the original rows and use `result$kept_rows` to
+subset labels.
 
 ## Features
 
@@ -142,8 +128,10 @@ run next, get a fair and stable start.
 
 ## At a glance
 
-Whitening maps the covariance to the identity (shown on held-out data),
-and the six methods achieve it with visibly different transforms:
+The first figure shows covariance on a held-out sample. The second
+compares the filters. PCA and SVD use the same spectral decomposition
+for symmetric positive covariance matrices and differ in their component
+labels.
 
 ![Whitening before and after](reference/figures/01-before-after.png)
 
@@ -241,6 +229,25 @@ best_model <- tuned$best_model
 head(tuned$ranking)
 ```
 
+To hold out entire sessions, supply one fold label per row. Each
+distinct label is held out once. The example uses five consecutive
+recordings of 60 rows.
+
+``` r
+
+session <- rep(1:5, each = 60)
+by_session <- auto_tune_whitening(X_train, methods = "ZCA", fold_id = session)
+by_session$failures
+```
+
+Only candidates that succeed on every fold enter the ranking. Supervised
+tuning uses nearest-centroid accuracy. The default unsupervised score is
+`-||cov(Z) - I||_F / sqrt(ncol(Z))`. Use `scoring = "legacy"` to
+reproduce the previous mean-variance and off-diagonal criterion. When
+comparing output dimensions, inspect `ranking$mean_explained_var`
+alongside the score. It gives the mean fraction of the fitted spectrum
+retained across training folds.
+
 ### Batch whitening
 
 ``` r
@@ -267,7 +274,7 @@ out_ea <- whiten_batch(X_list, mode = "ea", ea_mean = "logeuclid")
 
 ea <- euclidean_alignment(X_list, input = "raw", mean_method = "logeuclid")
 Z1 <- predict(ea$model, X_list[[1]])
-X1_back <- inverse_ea(ea$model, Z1)
+X1_back <- inverse_ea(ea$model, Z1, center = ea$centers[[1]])
 ```
 
 ### Cross-session recentering (per-domain alignment)
@@ -293,9 +300,10 @@ out <- whiten_batch(X_list, mode = "recenter")
 # Single matrix
 rc <- recenter(X_list[[1]])
 
-# At predict time, center test data on its own mean (drift-robust)
+# Center the entire test batch on its own mean (requires at least two rows)
 m <- whiten_model(X_list[[1]], method = "ZCA", lambda = 0.1)
 Z_test <- predict(m, X_list[[2]], self_center = TRUE)
+X_back <- unwhiten(m, Z_test)  # uses the batch mean stored on Z_test
 ```
 
 ### Riemannian tangent space
@@ -328,6 +336,14 @@ Z <- X %*% t(res$W)   # res$values are the per-component variance ratios
 ```
 
 ### Online updates with forgetting
+
+A model fitted with `var_threshold` reselects its dimension after each
+update. Set `keep_n_comp = TRUE` on an update to keep the current
+dimension. The update warns if the retained variance then falls below
+the threshold. Unweighted cumulative updates recompute automatic OAS
+shrinkage. With forgetting, weights, Ledoit-Wolf or diagonal shrinkage,
+the model retains the last automatic intensity and warns on the first
+such update. Inspect `m$lambda_update` for the policy applied.
 
 ``` r
 
@@ -369,7 +385,7 @@ Run testthat tests:
 
 ``` r
 
-testthat::test_dir("tests/testthat")
+testthat::test_local()
 ```
 
 Generate test report markdown:

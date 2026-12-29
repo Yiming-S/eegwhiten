@@ -80,7 +80,8 @@ between-session / between-subject covariance shift before classification.</p>
 
 <dt id="arg-center">center<a class="anchor" aria-label="anchor" href="#arg-center"></a></dt>
 <dd><p>Logical; whether to subtract the column means before computing
-the covariance and before whitening.</p></dd>
+the covariance and before whitening. With <code>FALSE</code>, use the raw
+cross-product divided by <code>n - 1</code>.</p></dd>
 
 
 <dt id="arg-lambda">lambda<a class="anchor" aria-label="anchor" href="#arg-lambda"></a></dt>
@@ -89,7 +90,8 @@ toward a scaled identity for stability with short epochs.</p></dd>
 
 
 <dt id="arg-eps">eps<a class="anchor" aria-label="anchor" href="#arg-eps"></a></dt>
-<dd><p>Numeric stability floor for eigenvalues.</p></dd>
+<dd><p>Relative tolerance in <code>(0, 1)</code>. The smallest eigenvalue must
+exceed <code>eps</code> times the largest for spectral transforms.</p></dd>
 
 </dl></div>
     <div class="section level2">

@@ -55,7 +55,8 @@ that equalizes variance and removes linear correlations.</p>
 <span>  PhiPsi <span class="op">=</span> <span class="cn">TRUE</span>,</span>
 <span>  return_decomp <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  eig_method <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"auto"</span>, <span class="st">"base"</span>, <span class="st">"rspectra"</span><span class="op">)</span>,</span>
-<span>  fast <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span>  fast <span class="op">=</span> <span class="cn">FALSE</span>,</span>
+<span>  precomp <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -89,6 +90,11 @@ fast inverse transformation.</p></dd>
 <dt id="arg-fast">fast<a class="anchor" aria-label="anchor" href="#arg-fast"></a></dt>
 <dd><p>Logical; if <code>TRUE</code>, use faster iterative eigensolver
 settings when available.</p></dd>
+
+
+<dt id="arg-precomp">precomp<a class="anchor" aria-label="anchor" href="#arg-precomp"></a></dt>
+<dd><p>Optional precomputed eigendecomposition of the correlation
+matrix for internal reuse.</p></dd>
 
 </dl></div>
     <div class="section level2">

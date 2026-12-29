@@ -57,7 +57,9 @@
 
 <dt id="arg-newdata">newdata<a class="anchor" aria-label="anchor" href="#arg-newdata"></a></dt>
 <dd><p>Numeric matrix with the same number of columns
-as the data used to fit the model.</p></dd>
+as the data used to fit the model. If both matrices have explicit channel
+names, the columns are matched to the training order. Otherwise columns
+are matched by position.</p></dd>
 
 
 <dt id="arg-self-center">self_center<a class="anchor" aria-label="anchor" href="#arg-self-center"></a></dt>
@@ -65,7 +67,8 @@ as the data used to fit the model.</p></dd>
 column means instead of the stored training mean. This is useful for
 cross-session / cross-subject transfer where the test data has shifted
 relative to the training distribution. Ignored when the model was fitted
-with <code>center = FALSE</code>.</p></dd>
+with <code>center = FALSE</code>. Otherwise requires at least two rows.
+The batch mean is attached as <code>attr(Z, "whiten_center")</code> for inversion.</p></dd>
 
 
 <dt id="arg--">...<a class="anchor" aria-label="anchor" href="#arg--"></a></dt>

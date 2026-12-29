@@ -84,12 +84,15 @@ matrices under one of three geometries: the affine-invariant Riemannian
 
 
 <dt id="arg-eps">eps<a class="anchor" aria-label="anchor" href="#arg-eps"></a></dt>
-<dd><p>Numeric stability floor for eigenvalues.</p></dd>
+<dd><p>Relative tolerance in <code>(0, 1)</code>. The smallest eigenvalue must
+exceed <code>eps</code> times the largest for spectral transforms.</p></dd>
 
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>A <code>[p x p]</code> SPD matrix.</p>
+    <p>A <code>[p x p]</code> SPD matrix. Named inputs are matched to the first
+  named covariance. The Riemannian solver shortens steps when the tangent
+  residual stalls and warns if the requested tolerance is not reached.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

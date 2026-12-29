@@ -29,7 +29,8 @@ recenter(X, reference = NULL, center = TRUE, lambda = 0, eps = 1e-10)
 - center:
 
   Logical; whether to subtract the column means before computing the
-  covariance and before whitening.
+  covariance and before whitening. With `FALSE`, use the raw
+  cross-product divided by `n - 1`.
 
 - lambda:
 
@@ -38,7 +39,8 @@ recenter(X, reference = NULL, center = TRUE, lambda = 0, eps = 1e-10)
 
 - eps:
 
-  Numeric stability floor for eigenvalues.
+  Relative tolerance in `(0, 1)`. The smallest eigenvalue must exceed
+  `eps` times the largest for spectral transforms.
 
 ## Value
 

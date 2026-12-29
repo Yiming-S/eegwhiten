@@ -25,8 +25,9 @@ library(eegwhiten)
 
 ``` r
 
-X_train <- matrix(rnorm(300 * 16), 300, 16)
-X_test  <- matrix(rnorm(120 * 16), 120, 16)
+mix <- chol(toeplitz(0.7^(0:15)))
+X_train <- matrix(rnorm(300 * 16), 300, 16) %*% mix
+X_test  <- matrix(rnorm(120 * 16), 120, 16) %*% mix
 colnames(X_train) <- paste0("Ch", 1:16)
 colnames(X_test)  <- colnames(X_train)
 
@@ -34,11 +35,11 @@ m <- whiten_model(X_train, method = "PCA", var_threshold = 0.95, lambda = "auto"
 print(m)
 #> <whiten_model>
 #>   method      : PCA 
-#>   dimensions  : 16 -> 16 
-#>   n_comp      : 16 
+#>   dimensions  : 16 -> 13 
+#>   n_comp      : 13 
 #>   var_threshold: 0.95 
-#>   explained_var: 1 
-#>   lambda      : 1 
+#>   explained_var: 0.9625 
+#>   lambda      : 0.0372 
 #>   shrink_target: identity 
 #>   eig_method  : auto 
 #>   fast_mode   : FALSE 
@@ -50,7 +51,7 @@ print(m)
 
 Z_test <- predict(m, X_test)
 dim(Z_test)
-#> [1] 120  16
+#> [1] 120  13
 
 # Inverse transform (note: model-first argument order)
 X_rec <- unwhiten(m, Z_test)
@@ -60,7 +61,8 @@ dim(X_rec)
 
 ## Diagnostics
 
-After whitening, `cov(Z)` should be close to the identity.
+Whitening targets the fitted covariance. Shrinkage and changes between
+training and test data can leave residual covariance.
 [`check_whitening()`](https://yiming-s.github.io/eegwhiten/reference/check_whitening.md)
 reports several measures, including a bounded `whiteness` score in
 `[0, 1]`.
@@ -70,12 +72,11 @@ reports several measures, including a bounded `whiteness` score in
 d <- check_whitening(predict(m, X_train))
 c(diag_mean = d$diag_mean, offdiag_frob = d$offdiag_frob,
   whiteness = d$whiteness, logdet = d$logdet)
-#>    diag_mean offdiag_frob    whiteness       logdet 
-#>    1.0000000    0.8378828    0.7824632   -0.3792011
+#>     diag_mean  offdiag_frob     whiteness        logdet 
+#>  9.610668e-01  6.243396e-15  9.334432e-01 -5.370078e-01
 ```
 
-Visually, the strong off-diagonal correlation structure of the input is
-removed:
+Compare the input correlations and the held-out output covariance.
 
 ``` r
 
@@ -94,10 +95,22 @@ whitening.](eegwhiten-intro_files/figure-html/vis-before-after-1.png)
 |----------|--------------------------------------|:--------------:|
 | PCA      | Eigen-decomposition based            |      Yes       |
 | PCA-cor  | PCA on correlation (scale-invariant) |      Yes       |
-| SVD      | Singular value decomposition         |      Yes       |
+| SVD      | Same spectral transform as PCA       |      Yes       |
 | ZCA      | Zero-phase, closest to original data |       No       |
 | ZCA-cor  | ZCA on correlation                   |       No       |
 | Cholesky | Cholesky factorization               |       No       |
+
+To whiten average-referenced data without adding variance to the null
+direction, restrict the transform to the positive subspace. Named
+columns are matched to their training order at prediction time.
+
+``` r
+
+X_avg <- X_train - rowMeans(X_train)
+reduced <- whiten_model(X_avg, method = "PCA", var_threshold = 1, lambda = 0)
+reduced$dim_out
+#> [1] 15
+```
 
 ## Regularization and shrinkage targets
 
@@ -111,7 +124,7 @@ variance.
 
 m_auto <- whiten_model(X_train, method = "ZCA", lambda = "auto", lambda_method = "oas")
 m_auto$lambda
-#> [1] 1
+#> [1] 0.03719743
 
 m_diag <- whiten_model(X_train, method = "ZCA", lambda = 0.3, shrink_target = "diagonal")
 m_diag$shrink_target
@@ -155,19 +168,19 @@ print(tuned)
 #>   cv_folds    : 3 
 #>   best method : PCA 
 #>   best n_comp : 8 
-#>   best lambda : 0.1 
+#>   best lambda : auto 
 #>   best cov_est: empirical 
 #>   top 4 configurations:
-#>  method n_comp var_threshold lambda cov_estimator mean_score  sd_score
-#>     PCA      8            NA    0.1     empirical -0.8503463 0.1056367
-#>     PCA     12            NA    0.1     empirical -1.1336164 0.2216557
-#>     PCA      8            NA   auto     empirical -1.3008962 0.6462855
-#>     PCA     NA            NA   auto     empirical -1.6602069 0.3187931
-#>  n_success
-#>          3
-#>          3
-#>          3
-#>          3
+#>  method n_comp var_threshold lambda cov_estimator mean_score   sd_score
+#>     PCA      8            NA   auto     empirical -0.3852697 0.07208917
+#>     PCA      8            NA    0.1     empirical -0.3857703 0.07237298
+#>     PCA     12            NA    0.1     empirical -0.4647983 0.06273726
+#>     PCA     12            NA   auto     empirical -0.4726498 0.07290319
+#>  n_success mean_explained_var
+#>          3          0.8685521
+#>          3          0.8510205
+#>          3          0.9373047
+#>          3          0.9466559
 
 Z <- predict(tuned, X_test)   # uses the best model
 dim(Z)
@@ -234,8 +247,10 @@ str(ea$aligned, max.level = 1)
 #>  $ : num [1:180, 1:8] 0.566 -1.6467 1.492 -0.0236 -1.0221 ...
 ```
 
-At predict time, `self_center = TRUE` centers test data on its own mean,
-which helps when the test session has drifted relative to training:
+At prediction time, `self_center = TRUE` uses the mean of the entire
+test batch. Use the training mean for single observations. The inverse
+reads the batch mean from the prediction unless you supply `center`
+explicitly.
 
 ``` r
 
@@ -265,7 +280,7 @@ dim(V)                       # 40 trials x p(p+1)/2 features
 
 covs_rec <- untangent_space(V)   # inverse map
 max(abs(covs_rec[[1]] - covs[[1]]))
-#> [1] 3.108624e-15
+#> [1] 2.844947e-15
 ```
 
 ### Riemannian distances, means, and barycenter whitening
@@ -284,7 +299,7 @@ the identity.
 
 M <- spd_mean(covs, metric = "riemann")
 riemann_distance(covs[[1]], M)
-#> [1] 0.7281765
+#> [1] 0.7281764
 
 bw <- barycenter_whitener(covs, metric = "riemann")
 Z_bw <- predict(bw, matrix(rnorm(100 * 8), 100, 8))
@@ -317,12 +332,16 @@ round(gr$values, 3)
 
 [`whiten_model_update()`](https://yiming-s.github.io/eegwhiten/reference/whiten_model_update.md)
 refreshes a model from summary moments. A `decay < 1` down-weights past
-data to track non-stationary drift in streaming settings.
+data. The example fixes the shrinkage intensity because forgetting does
+not re-estimate automatic shrinkage. Unweighted cumulative updates can
+re-estimate OAS. Threshold-based models reselect the number of
+components unless the update uses `keep_n_comp = TRUE`.
 
 ``` r
 
 X_new <- matrix(rnorm(80 * 16), 80, 16)
-m2 <- whiten_model_update(m, X_new, decay = 0.9)
+stream <- whiten_model(X_train, method = "ZCA", lambda = 0.05)
+m2 <- whiten_model_update(stream, X_new, decay = 0.9)
 m2$n_obs
 #> [1] 380
 ```
@@ -350,18 +369,18 @@ txt <- report_whitening(m, data = X_train, file = NULL)
 cat(substr(txt, 1, 280), "...\n")
 #> # Whitening Report
 #> 
-#> - Generated at: 2026-12-10 17:30:53 UTC
+#> - Generated at: 2026-12-29 02:20:30 UTC
 #> - Method: PCA
-#> - Dimensions: 16 -> 16
-#> - n_comp: 16
+#> - Dimensions: 16 -> 13
+#> - n_comp: 13
 #> - var_threshold: 0.95
-#> - explained_var: 1
-#> - lambda: 1
+#> - explained_var: 0.9625
+#> - lambda: 0.0372
 #> - lambda_input: auto
 #> - lambda_method: oas
 #> - shrink_target: identity
 #> - cov_estimator: empirical
-#> - sample_weighted: FAL ...
+#> - sample_wei ...
 ```
 
 ## References

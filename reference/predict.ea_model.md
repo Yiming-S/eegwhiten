@@ -18,7 +18,8 @@ predict(object, newdata, ...)
 
 - newdata:
 
-  A numeric matrix or a list of numeric matrices.
+  A numeric matrix or a list of numeric matrices. Named channels are
+  matched to the fitted order when both sides have names.
 
 - ...:
 

@@ -59,7 +59,7 @@ returns the best model fit on full data.</p>
 <span>  sample_weight <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  cv_folds <span class="op">=</span> <span class="fl">5L</span>,</span>
 <span>  seed <span class="op">=</span> <span class="cn">NULL</span>,</span>
-<span>  scoring <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"auto"</span>, <span class="st">"unsupervised"</span>, <span class="st">"accuracy"</span><span class="op">)</span>,</span>
+<span>  scoring <span class="op">=</span> <span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"auto"</span>, <span class="st">"unsupervised"</span>, <span class="st">"accuracy"</span>, <span class="st">"legacy"</span><span class="op">)</span>,</span>
 <span>  score_fn <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  tyler_tol <span class="op">=</span> <span class="fl">1e-06</span>,</span>
 <span>  tyler_max_iter <span class="op">=</span> <span class="fl">200</span>,</span>
@@ -68,7 +68,8 @@ returns the best model fit on full data.</p>
 <span>  fast <span class="op">=</span> <span class="cn">FALSE</span>,</span>
 <span>  sign_reference <span class="op">=</span> <span class="cn">NULL</span>,</span>
 <span>  top_n <span class="op">=</span> <span class="fl">5L</span>,</span>
-<span>  fast_tune <span class="op">=</span> <span class="cn">TRUE</span></span>
+<span>  fast_tune <span class="op">=</span> <span class="cn">TRUE</span>,</span>
+<span>  fold_id <span class="op">=</span> <span class="cn">NULL</span></span>
 <span><span class="op">)</span></span></code></pre></div>
     </div>
 
@@ -120,7 +121,8 @@ in <code>[0, 1]</code> and <code>"auto"</code>.</p></dd>
 
 
 <dt id="arg-cv-folds">cv_folds<a class="anchor" aria-label="anchor" href="#arg-cv-folds"></a></dt>
-<dd><p>Number of folds.</p></dd>
+<dd><p>Number of random folds. Stratification requires at least
+this many samples per class. Ignored when <code>fold_id</code> is supplied.</p></dd>
 
 
 <dt id="arg-seed">seed<a class="anchor" aria-label="anchor" href="#arg-seed"></a></dt>
@@ -128,14 +130,21 @@ in <code>[0, 1]</code> and <code>"auto"</code>.</p></dd>
 
 
 <dt id="arg-scoring">scoring<a class="anchor" aria-label="anchor" href="#arg-scoring"></a></dt>
-<dd><p>Scoring mode: <code>"auto"</code>, <code>"unsupervised"</code>, or
-<code>"accuracy"</code>.</p></dd>
+<dd><p>With <code>"auto"</code>, use nearest-centroid <code>"accuracy"</code>
+when labels are supplied and <code>"unsupervised"</code> otherwise. The
+unsupervised score is the negative Frobenius norm of the difference
+between the validation covariance and the identity, divided by the
+square root of the output dimension. <code>"legacy"</code> uses the previous
+negative sum of the absolute mean variance error and the off-diagonal
+Frobenius norm. Both built-in covariance scores need two rows per fold.</p></dd>
 
 
 <dt id="arg-score-fn">score_fn<a class="anchor" aria-label="anchor" href="#arg-score-fn"></a></dt>
 <dd><p>Optional custom scoring function. For unsupervised tuning,
 called as <code>score_fn(Z_valid)</code>. For supervised tuning, called as
-<code>score_fn(Z_train, y_train, Z_valid, y_valid)</code>.</p></dd>
+<code>score_fn(Z_train, y_train, Z_valid, y_valid)</code>. Each Z is a
+matrix of transformed rows using only the training fit. Return one
+finite number per fold. Higher scores win.</p></dd>
 
 
 <dt id="arg-tyler-tol">tyler_tol<a class="anchor" aria-label="anchor" href="#arg-tyler-tol"></a></dt>
@@ -169,22 +178,38 @@ called as <code>score_fn(Z_valid)</code>. For supervised tuning, called as
 <dt id="arg-fast-tune">fast_tune<a class="anchor" aria-label="anchor" href="#arg-fast-tune"></a></dt>
 <dd><p>Logical; if <code>TRUE</code> (default), use an analytic shrinkage
 path for covariance-based methods (<code>"PCA"</code>, <code>"SVD"</code>, <code>"ZCA"</code>)
-with <code>shrink_target = "identity"</code>, no <code>sample_weight</code>, and no
+with empirical or Tyler covariance, <code>shrink_target = "identity"</code>,
+no <code>sample_weight</code>, and no
 <code>sign_reference</code>. Each fold's covariance is eigendecomposed once (with
 an exact base solver, so <code>eig_method</code> and <code>fast</code> are not used for
 these candidates) and reused across the entire
 <code>lambda</code>/<code>n_comp</code>/<code>var_threshold</code> grid, which can be
 dramatically faster. Set to <code>FALSE</code> to force a full model refit per
-candidate. Results are equivalent up to floating point; candidates whose
-resolved <code>lambda</code> reaches 1 (an isotropic, degenerate target) are
-automatically routed through the full refit so scoring and the returned
-model stay consistent.</p></dd>
+candidate. Folds with a nearly isotropic target or numerically singular
+covariance use the full fit to handle eigenvalue ties and rank selection.</p></dd>
+
+
+<dt id="arg-fold-id">fold_id<a class="anchor" aria-label="anchor" href="#arg-fold-id"></a></dt>
+<dd><p>Optional numeric, character or factor vector with one fold
+label per row. Each distinct label defines one validation set. Use
+subject or session IDs to hold out entire groups. Each training set
+needs at least two rows and, for supervised scoring, all classes.</p></dd>
 
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>A list of class <code>whiten_tune</code> containing the best model,
-  best parameters, and cross-validation ranking.</p>
+  best parameters, cross-validation ranking, the row assignments
+  <code>fold_id</code>, and a <code>failures</code> data frame with each failed
+  configuration, fold label and error. Only candidates with finite scores
+  on every fold are ranked. The ranking column <code>mean_explained_var</code>
+  averages the fraction of the fitted spectrum retained across training
+  folds (correlation spectrum for PCA-cor, 1 for full dimensions).
+  Folds are weighted equally. Ties in mean
+  score favor lower standard deviation, then the original grid order.
+  For the built-in <code>"unsupervised"</code> score, ranking compares means
+  and standard deviations to 12 significant digits to ignore roundoff
+  between equivalent rotations.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
@@ -204,15 +229,36 @@ model stay consistent.</p></dd>
 <span class="r-in"><span><span class="op">)</span></span></span>
 <span class="r-in"><span><span class="fu"><a href="https://rdrr.io/r/utils/head.html" class="external-link">head</a></span><span class="op">(</span><span class="va">tuned</span><span class="op">$</span><span class="va">ranking</span><span class="op">)</span></span></span>
 <span class="r-out co"><span class="r-pr">#&gt;</span>   method n_comp var_threshold lambda cov_estimator mean_score   sd_score</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1    PCA      3            NA    0.1     empirical -0.4338521 0.10042868</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 2    PCA      3            NA      0     empirical -0.4416311 0.09964211</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 3    PCA     NA            NA    0.1     empirical -0.7476605 0.09974017</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 4    PCA     NA            NA      0     empirical -0.7568348 0.09621823</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span>   n_success</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 1         3</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 2         3</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 3         3</span>
-<span class="r-out co"><span class="r-pr">#&gt;</span> 4         3</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1    PCA      3            NA    0.1     empirical -0.2951358 0.06301186</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 2    PCA      3            NA      0     empirical -0.3022695 0.06151731</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 3    PCA     NA            NA    0.1     empirical -0.3948762 0.05494795</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 4    ZCA     NA            NA    0.1     empirical -0.3948762 0.05494795</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   n_success mean_explained_var</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 1         3          0.5859150</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 2         3          0.5954611</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 3         3          1.0000000</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> 4         3          1.0000000</span>
+<span class="r-in"><span><span class="co"># Hold out one entire recording at a time</span></span></span>
+<span class="r-in"><span><span class="va">sessions</span> <span class="op">&lt;-</span> <span class="fu"><a href="https://rdrr.io/r/base/rep.html" class="external-link">rep</a></span><span class="op">(</span><span class="fu"><a href="https://rdrr.io/r/base/c.html" class="external-link">c</a></span><span class="op">(</span><span class="st">"A"</span>, <span class="st">"B"</span>, <span class="st">"C"</span><span class="op">)</span>, each <span class="op">=</span> <span class="fl">50</span><span class="op">)</span></span></span>
+<span class="r-in"><span><span class="fu">auto_tune_whitening</span><span class="op">(</span><span class="va">X</span>, methods <span class="op">=</span> <span class="st">"ZCA"</span>, fold_id <span class="op">=</span> <span class="va">sessions</span><span class="op">)</span></span></span>
+<span class="r-out co"><span class="r-pr">#&gt;</span> &lt;whiten_tune&gt;</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   scoring     : unsupervised </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   cv_folds    : 3 </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   best method : ZCA </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   best n_comp : NA </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   best lambda : auto </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   best cov_est: empirical </span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>   top 4 configurations:</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  method n_comp var_threshold lambda cov_estimator mean_score   sd_score</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>     ZCA     NA            NA   auto     empirical -0.3322644 0.08906488</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>     ZCA     NA            NA    0.1     empirical -0.4359845 0.08866262</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>     ZCA     NA            NA   0.05     empirical -0.4458181 0.08784189</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>     ZCA     NA            NA      0     empirical -0.4562210 0.08700123</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>  n_success mean_explained_var</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>          3                  1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>          3                  1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>          3                  1</span>
+<span class="r-out co"><span class="r-pr">#&gt;</span>          3                  1</span>
 <span class="r-in"><span></span></span>
 </code></pre></div>
     </div>

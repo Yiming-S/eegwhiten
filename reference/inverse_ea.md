@@ -20,7 +20,11 @@ inverse_ea(model, Z, center = NULL)
 
 - center:
 
-  Optional center vector added back for raw-data inverse mode.
+  Optional vector of means to add back for raw data, or one vector per
+  matrix in a list. Use the means of the actual data passed to
+  [`predict()`](https://rdrr.io/r/stats/predict.html), or `ea$centers`
+  for the original aligned list. Omitting this argument returns the
+  centered signal when centering was used.
 
 ## Value
 
@@ -49,5 +53,6 @@ X1 <- matrix(rnorm(200 * 5), 200, 5)
 X2 <- matrix(rnorm(180 * 5), 180, 5)
 ea <- euclidean_alignment(list(X1, X2), input = "raw", center = TRUE)
 Z1 <- predict(ea$model, X1)
-X1_rec <- inverse_ea(ea$model, Z1)
+X1_rec <- inverse_ea(ea$model, Z1, center = colMeans(X1))
+X_list_rec <- inverse_ea(ea$model, ea$aligned, center = ea$centers)
 ```

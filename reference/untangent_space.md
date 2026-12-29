@@ -8,7 +8,7 @@ reference point.
 ## Usage
 
 ``` r
-untangent_space(V, ref = NULL)
+untangent_space(V, ref = NULL, eps = NULL)
 ```
 
 ## Arguments
@@ -22,6 +22,11 @@ untangent_space(V, ref = NULL)
 - ref:
 
   Optional reference SPD matrix `[p x p]`.
+
+- eps:
+
+  Relative tolerance for the reference spectrum. By default, reuse the
+  tolerance of `V`, falling back to `1e-12`.
 
 ## Value
 
@@ -46,5 +51,5 @@ covs <- epoch_covariances(X)
 V <- tangent_space(covs, mean_method = "logeuclid")
 covs_rec <- untangent_space(V)
 max(abs(covs_rec[[1]] - covs[[1]]))
-#> [1] 2.220446e-15
+#> [1] 1.332268e-15
 ```

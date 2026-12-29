@@ -36,7 +36,9 @@ euclidean_alignment(
 - center:
 
   Logical; whether to center each raw matrix before covariance
-  computation when `input = "raw"`.
+  computation when `input = "raw"`. With `FALSE`, use the raw
+  cross-product divided by `n - 1`. Named matrices are aligned to the
+  first named matrix's channel order.
 
 - tol:
 
@@ -48,7 +50,8 @@ euclidean_alignment(
 
 - eps:
 
-  Numeric stability floor for eigenvalues.
+  Relative tolerance in `(0, 1)`. The smallest eigenvalue must exceed
+  `eps` times the largest for spectral transforms.
 
 ## Value
 

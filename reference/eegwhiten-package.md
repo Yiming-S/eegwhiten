@@ -17,8 +17,6 @@ Useful links:
 
 - <https://github.com/Yiming-S/eegwhiten>
 
-- <https://yiming-s.github.io/eegwhiten/>
-
 - Report bugs at <https://github.com/Yiming-S/eegwhiten/issues>
 
 ## Author

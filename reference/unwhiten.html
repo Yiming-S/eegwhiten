@@ -43,7 +43,7 @@
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">unwhiten</span><span class="op">(</span><span class="va">model</span>, <span class="va">Z</span><span class="op">)</span></span></code></pre></div>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">unwhiten</span><span class="op">(</span><span class="va">model</span>, <span class="va">Z</span>, center <span class="op">=</span> <span class="cn">NULL</span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -56,6 +56,13 @@
 
 <dt id="arg-z">Z<a class="anchor" aria-label="anchor" href="#arg-z"></a></dt>
 <dd><p>Whitened data matrix.</p></dd>
+
+
+<dt id="arg-center">center<a class="anchor" aria-label="anchor" href="#arg-center"></a></dt>
+<dd><p>Optional vector of means in training channel order. By default,
+use the <code>whiten_center</code> attribute from a self-centered prediction
+when present, or the training mean. Supply this vector explicitly if
+subsequent operations on <code>Z</code> removed that attribute.</p></dd>
 
 </dl></div>
     <div class="section level2">

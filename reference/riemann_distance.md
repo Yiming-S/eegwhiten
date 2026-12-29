@@ -29,7 +29,8 @@ riemann_distance(
 
 - eps:
 
-  Numeric stability floor for eigenvalues.
+  Relative tolerance in `(0, 1)`. The smallest eigenvalue must exceed
+  `eps` times the largest for spectral transforms.
 
 ## Value
 

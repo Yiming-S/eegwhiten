@@ -5,7 +5,7 @@ Uses cached decomposition terms from `whiten_model` when available.
 ## Usage
 
 ``` r
-unwhiten_fast(model, Z)
+unwhiten_fast(model, Z, center = NULL)
 ```
 
 ## Arguments
@@ -17,6 +17,13 @@ unwhiten_fast(model, Z)
 - Z:
 
   Whitened data matrix.
+
+- center:
+
+  Optional vector of means in training channel order. By default, use
+  the `whiten_center` attribute from a self-centered prediction when
+  present, or the training mean. Supply this vector explicitly if
+  subsequent operations on `Z` removed that attribute.
 
 ## Value
 

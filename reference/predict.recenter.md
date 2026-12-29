@@ -17,7 +17,8 @@ predict(object, newdata, ...)
 
 - newdata:
 
-  Numeric matrix with the same number of channels.
+  Numeric matrix with the same channels. Named columns are matched to
+  the fitted channel order when both sides have names.
 
 - ...:
 

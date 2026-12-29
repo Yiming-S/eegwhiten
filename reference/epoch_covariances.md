@@ -41,9 +41,10 @@ epoch_covariances(X_tensor, lambda = 0, center = TRUE, shrinkage = NULL)
 ## Value
 
 A list of `[n_channels x n_channels]` covariance matrices, one per
-trial. They are positive-definite (suitable as
+trial. They are suitable as
 [`tangent_space`](https://yiming-s.github.io/eegwhiten/reference/tangent_space.md)
-input) only when `n_time > n_channels` or `lambda > 0`.
+input when positive-definite. A flat epoch still has zero covariance
+after shrinkage.
 
 ## See also
 

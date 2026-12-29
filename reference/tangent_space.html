@@ -94,14 +94,15 @@ of <code>"riemann"</code> (affine-invariant), <code>"logeuclid"</code>, or
 
 
 <dt id="arg-eps">eps<a class="anchor" aria-label="anchor" href="#arg-eps"></a></dt>
-<dd><p>Numeric stability floor for eigenvalues.</p></dd>
+<dd><p>Relative tolerance in <code>(0, 1)</code>. The smallest eigenvalue must
+exceed <code>eps</code> times the largest for spectral transforms.</p></dd>
 
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
     <p>A numeric matrix <code>[n x p(p+1)/2]</code> of tangent-space features.
   The reference and metadata are attached as attributes <code>"reference"</code>,
-  <code>"p"</code>, and <code>"mean_method"</code>.</p>
+  <code>"p"</code>, <code>"eps"</code>, and <code>"mean_method"</code>.</p>
     </div>
     <div class="section level2">
     <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>

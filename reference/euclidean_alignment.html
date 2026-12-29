@@ -82,7 +82,9 @@ covariance <code>[n_channels x n_channels]</code>.</p></dd>
 
 <dt id="arg-center">center<a class="anchor" aria-label="anchor" href="#arg-center"></a></dt>
 <dd><p>Logical; whether to center each raw matrix before covariance
-computation when <code>input = "raw"</code>.</p></dd>
+computation when <code>input = "raw"</code>. With <code>FALSE</code>, use the raw
+cross-product divided by <code>n - 1</code>. Named matrices are aligned to
+the first named matrix's channel order.</p></dd>
 
 
 <dt id="arg-tol">tol<a class="anchor" aria-label="anchor" href="#arg-tol"></a></dt>
@@ -94,7 +96,8 @@ computation when <code>input = "raw"</code>.</p></dd>
 
 
 <dt id="arg-eps">eps<a class="anchor" aria-label="anchor" href="#arg-eps"></a></dt>
-<dd><p>Numeric stability floor for eigenvalues.</p></dd>
+<dd><p>Relative tolerance in <code>(0, 1)</code>. The smallest eigenvalue must
+exceed <code>eps</code> times the largest for spectral transforms.</p></dd>
 
 </dl></div>
     <div class="section level2">

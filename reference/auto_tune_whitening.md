@@ -19,7 +19,7 @@ auto_tune_whitening(
   sample_weight = NULL,
   cv_folds = 5L,
   seed = NULL,
-  scoring = c("auto", "unsupervised", "accuracy"),
+  scoring = c("auto", "unsupervised", "accuracy", "legacy"),
   score_fn = NULL,
   tyler_tol = 1e-06,
   tyler_max_iter = 200,
@@ -28,7 +28,8 @@ auto_tune_whitening(
   fast = FALSE,
   sign_reference = NULL,
   top_n = 5L,
-  fast_tune = TRUE
+  fast_tune = TRUE,
+  fold_id = NULL
 )
 ```
 
@@ -79,7 +80,8 @@ auto_tune_whitening(
 
 - cv_folds:
 
-  Number of folds.
+  Number of random folds. Stratification requires at least this many
+  samples per class. Ignored when `fold_id` is supplied.
 
 - seed:
 
@@ -87,13 +89,21 @@ auto_tune_whitening(
 
 - scoring:
 
-  Scoring mode: `"auto"`, `"unsupervised"`, or `"accuracy"`.
+  With `"auto"`, use nearest-centroid `"accuracy"` when labels are
+  supplied and `"unsupervised"` otherwise. The unsupervised score is the
+  negative Frobenius norm of the difference between the validation
+  covariance and the identity, divided by the square root of the output
+  dimension. `"legacy"` uses the previous negative sum of the absolute
+  mean variance error and the off-diagonal Frobenius norm. Both built-in
+  covariance scores need two rows per fold.
 
 - score_fn:
 
   Optional custom scoring function. For unsupervised tuning, called as
   `score_fn(Z_valid)`. For supervised tuning, called as
-  `score_fn(Z_train, y_train, Z_valid, y_valid)`.
+  `score_fn(Z_train, y_train, Z_valid, y_valid)`. Each Z is a matrix of
+  transformed rows using only the training fit. Return one finite number
+  per fold. Higher scores win.
 
 - tyler_tol:
 
@@ -126,22 +136,37 @@ auto_tune_whitening(
 - fast_tune:
 
   Logical; if `TRUE` (default), use an analytic shrinkage path for
-  covariance-based methods (`"PCA"`, `"SVD"`, `"ZCA"`) with
-  `shrink_target = "identity"`, no `sample_weight`, and no
-  `sign_reference`. Each fold's covariance is eigendecomposed once (with
-  an exact base solver, so `eig_method` and `fast` are not used for
-  these candidates) and reused across the entire
+  covariance-based methods (`"PCA"`, `"SVD"`, `"ZCA"`) with empirical or
+  Tyler covariance, `shrink_target = "identity"`, no `sample_weight`,
+  and no `sign_reference`. Each fold's covariance is eigendecomposed
+  once (with an exact base solver, so `eig_method` and `fast` are not
+  used for these candidates) and reused across the entire
   `lambda`/`n_comp`/`var_threshold` grid, which can be dramatically
   faster. Set to `FALSE` to force a full model refit per candidate.
-  Results are equivalent up to floating point; candidates whose resolved
-  `lambda` reaches 1 (an isotropic, degenerate target) are automatically
-  routed through the full refit so scoring and the returned model stay
-  consistent.
+  Folds with a nearly isotropic target or numerically singular
+  covariance use the full fit to handle eigenvalue ties and rank
+  selection.
+
+- fold_id:
+
+  Optional numeric, character or factor vector with one fold label per
+  row. Each distinct label defines one validation set. Use subject or
+  session IDs to hold out entire groups. Each training set needs at
+  least two rows and, for supervised scoring, all classes.
 
 ## Value
 
 A list of class `whiten_tune` containing the best model, best
-parameters, and cross-validation ranking.
+parameters, cross-validation ranking, the row assignments `fold_id`, and
+a `failures` data frame with each failed configuration, fold label and
+error. Only candidates with finite scores on every fold are ranked. The
+ranking column `mean_explained_var` averages the fraction of the fitted
+spectrum retained across training folds (correlation spectrum for
+PCA-cor, 1 for full dimensions). Folds are weighted equally. Ties in
+mean score favor lower standard deviation, then the original grid order.
+For the built-in `"unsupervised"` score, ranking compares means and
+standard deviations to 12 significant digits to ignore roundoff between
+equivalent rotations.
 
 ## See also
 
@@ -162,13 +187,34 @@ tuned <- auto_tune_whitening(
 )
 head(tuned$ranking)
 #>   method n_comp var_threshold lambda cov_estimator mean_score   sd_score
-#> 1    PCA      3            NA    0.1     empirical -0.4338521 0.10042868
-#> 2    PCA      3            NA      0     empirical -0.4416311 0.09964211
-#> 3    PCA     NA            NA    0.1     empirical -0.7476605 0.09974017
-#> 4    PCA     NA            NA      0     empirical -0.7568348 0.09621823
-#>   n_success
-#> 1         3
-#> 2         3
-#> 3         3
-#> 4         3
+#> 1    PCA      3            NA    0.1     empirical -0.2951358 0.06301186
+#> 2    PCA      3            NA      0     empirical -0.3022695 0.06151731
+#> 3    PCA     NA            NA    0.1     empirical -0.3948762 0.05494795
+#> 4    ZCA     NA            NA    0.1     empirical -0.3948762 0.05494795
+#>   n_success mean_explained_var
+#> 1         3          0.5859150
+#> 2         3          0.5954611
+#> 3         3          1.0000000
+#> 4         3          1.0000000
+# Hold out one entire recording at a time
+sessions <- rep(c("A", "B", "C"), each = 50)
+auto_tune_whitening(X, methods = "ZCA", fold_id = sessions)
+#> <whiten_tune>
+#>   scoring     : unsupervised 
+#>   cv_folds    : 3 
+#>   best method : ZCA 
+#>   best n_comp : NA 
+#>   best lambda : auto 
+#>   best cov_est: empirical 
+#>   top 4 configurations:
+#>  method n_comp var_threshold lambda cov_estimator mean_score   sd_score
+#>     ZCA     NA            NA   auto     empirical -0.3322644 0.08906488
+#>     ZCA     NA            NA    0.1     empirical -0.4359845 0.08866262
+#>     ZCA     NA            NA   0.05     empirical -0.4458181 0.08784189
+#>     ZCA     NA            NA      0     empirical -0.4562210 0.08700123
+#>  n_success mean_explained_var
+#>          3                  1
+#>          3                  1
+#>          3                  1
+#>          3                  1
 ```

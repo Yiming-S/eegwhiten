@@ -114,6 +114,10 @@ A list with components:
 
   Whitened data matrix.
 
+- kept_rows:
+
+  Indices in the original input corresponding to rows of Z.
+
 - W:
 
   Whitening matrix.

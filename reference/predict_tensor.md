@@ -1,6 +1,8 @@
 # Apply a whitening model to a 3D EEG tensor
 
-Apply a whitening model to a 3D EEG tensor
+Named channels on the second axis are matched to the fitted channel
+order when training names are available. Trial and time names are
+preserved.
 
 ## Usage
 

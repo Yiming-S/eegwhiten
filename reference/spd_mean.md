@@ -37,11 +37,14 @@ spd_mean(
 
 - eps:
 
-  Numeric stability floor for eigenvalues.
+  Relative tolerance in `(0, 1)`. The smallest eigenvalue must exceed
+  `eps` times the largest for spectral transforms.
 
 ## Value
 
-A `[p x p]` SPD matrix.
+A `[p x p]` SPD matrix. Named inputs are matched to the first named
+covariance. The Riemannian solver shortens steps when the tangent
+residual stalls and warns if the requested tolerance is not reached.
 
 ## See also
 

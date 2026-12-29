@@ -45,13 +45,14 @@ tangent_space(
 
 - eps:
 
-  Numeric stability floor for eigenvalues.
+  Relative tolerance in `(0, 1)`. The smallest eigenvalue must exceed
+  `eps` times the largest for spectral transforms.
 
 ## Value
 
 A numeric matrix `[n x p(p+1)/2]` of tangent-space features. The
 reference and metadata are attached as attributes `"reference"`, `"p"`,
-and `"mean_method"`.
+`"eps"`, and `"mean_method"`.
 
 ## Details
 

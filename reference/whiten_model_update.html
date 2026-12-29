@@ -52,7 +52,13 @@ Currently supports models fitted with
 
     <div class="section level2">
     <h2 id="ref-usage">Usage<a class="anchor" aria-label="anchor" href="#ref-usage"></a></h2>
-    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">whiten_model_update</span><span class="op">(</span><span class="va">model</span>, <span class="va">X_new</span>, sample_weight <span class="op">=</span> <span class="cn">NULL</span>, decay <span class="op">=</span> <span class="fl">1</span><span class="op">)</span></span></code></pre></div>
+    <div class="sourceCode"><pre class="sourceCode r"><code><span><span class="fu">whiten_model_update</span><span class="op">(</span></span>
+<span>  <span class="va">model</span>,</span>
+<span>  <span class="va">X_new</span>,</span>
+<span>  sample_weight <span class="op">=</span> <span class="cn">NULL</span>,</span>
+<span>  decay <span class="op">=</span> <span class="fl">1</span>,</span>
+<span>  keep_n_comp <span class="op">=</span> <span class="cn">FALSE</span></span>
+<span><span class="op">)</span></span></code></pre></div>
     </div>
 
     <div class="section level2">
@@ -65,7 +71,8 @@ Currently supports models fitted with
 
 <dt id="arg-x-new">X_new<a class="anchor" aria-label="anchor" href="#arg-x-new"></a></dt>
 <dd><p>Numeric matrix of new samples with
-<code>ncol(X_new) = model$dim_in</code>.</p></dd>
+<code>ncol(X_new) = model$dim_in</code>. Named channels are matched to
+the training order when the model stores channel names.</p></dd>
 
 
 <dt id="arg-sample-weight">sample_weight<a class="anchor" aria-label="anchor" href="#arg-sample-weight"></a></dt>
@@ -80,10 +87,29 @@ standard cumulative update that weights all observations equally;
 <code>decay &lt; 1</code> exponentially down-weights past data, which lets the model
 track non-stationary drift in streaming / online settings.</p></dd>
 
+
+<dt id="arg-keep-n-comp">keep_n_comp<a class="anchor" aria-label="anchor" href="#arg-keep-n-comp"></a></dt>
+<dd><p>If <code>TRUE</code>, retain the current output dimension for
+this update and warn if it falls short of <code>var_threshold</code>. By default,
+a threshold-based model reselects the number of components. A model
+fitted with an explicit <code>n_comp</code> always keeps that count.</p></dd>
+
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>Updated <code>whiten_model</code> object.</p>
+    <p>Updated <code>whiten_model</code> object. The <code>lambda_update</code> field
+  records whether the intensity was supplied numerically (<code>"fixed"</code>),
+  estimated again (<code>"recomputed"</code>), or carried over from a previous
+  automatic fit (<code>"frozen"</code>).</p>
+    </div>
+    <div class="section level2">
+    <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
+    <p>Unweighted cumulative updates recompute automatic OAS shrinkage.
+  Ledoit-Wolf and Schaefer-Strimmer require information beyond the stored
+  second moments. For these estimators, or after using weights or forgetting,
+  an automatic fit retains its last shrinkage intensity. The first such
+  update issues a warning. Refit on the original data to estimate a new
+  automatic intensity.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

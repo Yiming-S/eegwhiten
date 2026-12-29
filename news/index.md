@@ -1,5 +1,34 @@
 # Changelog
 
+## eegwhiten (development version)
+
+- Automatic covariance shrinkage and Tyler estimation now respect
+  changes in signal units. Zero-weight rows no longer affect Tyler
+  estimation.
+- Covariance geometry uses relative spectral tolerances. The Riemannian
+  mean reduces its step when needed and warns if it fails to converge.
+- Prediction, alignment and updates match named channels. Self-centered
+  predictions carry the batch mean for inversion and require at least
+  two observations. Row omission returns `kept_rows` for label
+  alignment.
+- PCA, PCA-cor and SVD accept explicit dimension reduction on
+  rank-deficient covariances. Numerical rank limits the retained
+  directions.
+- Threshold-based updates reselect the dimension unless
+  `keep_n_comp = TRUE`. Cumulative unweighted OAS fits refresh the
+  shrinkage intensity. The `lambda_update` field records the policy for
+  each update.
+- Tuning accepts `fold_id` for group holdout, checks class counts,
+  excludes incomplete configurations from the ranking and records fold
+  errors in `failures`. Ties use the same rule for ranking and
+  refitting.
+- The default unsupervised score now measures the full covariance
+  deviation divided by the square root of the output dimension. Set
+  `scoring = "legacy"` for the previous criterion. Nearest-centroid
+  scoring avoids the quadratic pairwise distance matrix. Analytic tuning
+  reuses fold projections.
+- The package citation reads the installed version from its metadata.
+
 ## eegwhiten 1.0.0
 
 First stable release. The public API is now considered stable: the six

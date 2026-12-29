@@ -1,7 +1,8 @@
 # Fit a whitening matrix from a covariance matrix
 
-Compute a whitening matrix `W` from a symmetric positive-definite
-covariance matrix using one of the implemented methods.
+Compute a whitening matrix `W` from a covariance matrix. For a
+rank-deficient covariance, use positive shrinkage or request a reduction
+with PCA, PCA-cor or SVD to retain only positive directions.
 
 ## Usage
 
@@ -22,7 +23,7 @@ whiten_fit(
 
 - Sigma:
 
-  Symmetric positive-definite covariance matrix.
+  Symmetric positive-semidefinite covariance matrix.
 
 - method:
 

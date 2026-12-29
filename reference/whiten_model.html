@@ -171,7 +171,16 @@ a warning).</p></dd>
 </dl></div>
     <div class="section level2">
     <h2 id="value">Value<a class="anchor" aria-label="anchor" href="#value"></a></h2>
-    <p>An object of class <code>"whiten_model"</code>.</p>
+    <p>A <code>whiten_model</code> with the fitted transform, <code>channel_names</code>
+  (NULL for positional matching) and <code>kept_rows</code> (original row indices
+  of the initial training data retained after omission).</p>
+    </div>
+    <div class="section level2">
+    <h2 id="details">Details<a class="anchor" aria-label="anchor" href="#details"></a></h2>
+    <p>With a rank-deficient covariance, use shrinkage or specify
+  <code>n_comp</code> or <code>var_threshold</code> for PCA, PCA-cor or SVD.
+  Only directions above the numerical rank tolerance can be retained.
+  Correlation-based methods require positive variances.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>
