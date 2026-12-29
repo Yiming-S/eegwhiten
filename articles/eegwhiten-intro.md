@@ -369,7 +369,7 @@ txt <- report_whitening(m, data = X_train, file = NULL)
 cat(substr(txt, 1, 280), "...\n")
 #> # Whitening Report
 #> 
-#> - Generated at: 2026-12-29 02:20:30 UTC
+#> - Generated at: 2026-12-29 02:21:36 UTC
 #> - Method: PCA
 #> - Dimensions: 16 -> 13
 #> - n_comp: 13

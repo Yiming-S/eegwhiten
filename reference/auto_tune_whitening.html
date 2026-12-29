@@ -207,9 +207,9 @@ needs at least two rows and, for supervised scoring, all classes.</p></dd>
   folds (correlation spectrum for PCA-cor, 1 for full dimensions).
   Folds are weighted equally. Ties in mean
   score favor lower standard deviation, then the original grid order.
-  For the built-in <code>"unsupervised"</code> score, ranking compares means
-  and standard deviations to 12 significant digits to ignore roundoff
-  between equivalent rotations.</p>
+  For built-in <code>"accuracy"</code> and <code>"unsupervised"</code> scores,
+  ranking compares means and standard deviations to 12 significant
+  digits to ignore roundoff. Custom scores retain full precision.</p>
     </div>
     <div class="section level2">
     <h2 id="see-also">See also<a class="anchor" aria-label="anchor" href="#see-also"></a></h2>

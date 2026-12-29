@@ -164,9 +164,9 @@ ranking column `mean_explained_var` averages the fraction of the fitted
 spectrum retained across training folds (correlation spectrum for
 PCA-cor, 1 for full dimensions). Folds are weighted equally. Ties in
 mean score favor lower standard deviation, then the original grid order.
-For the built-in `"unsupervised"` score, ranking compares means and
-standard deviations to 12 significant digits to ignore roundoff between
-equivalent rotations.
+For built-in `"accuracy"` and `"unsupervised"` scores, ranking compares
+means and standard deviations to 12 significant digits to ignore
+roundoff. Custom scores retain full precision.
 
 ## See also
 
