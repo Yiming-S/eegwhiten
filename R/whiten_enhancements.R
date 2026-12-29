@@ -239,15 +239,18 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
 # Cache projections for this fold only. Shrinkage towards a scaled identity
 # changes the eigenvalues, so the same projections serve the entire grid.
 .tune_projections <- function(X_train, X_valid, estimator, supervised, auto_method,
-                              tyler_tol, tyler_max_iter, tyler_eps) {
+                              tyler_tol, tyler_max_iter, tyler_eps, gaussian = FALSE) {
   fit <- .estimate_covariance(X_train, cov_estimator = estimator, tyler_tol = tyler_tol,
                               tyler_max_iter = tyler_max_iter, tyler_eps = tyler_eps)
+  if (identical(fit$tyler_converged, FALSE)) return(fit)
   ev <- .eigen_spd(.symmetrize(fit$cov), method = "base")
   U <- .fix_component_sign(ev$vectors)
   if (supervised || identical(auto_method, "lw")) Xc <- .center_cols(X_train, fit$mean)
-  list(U = U, values = ev$values,
+  projected <- .center_cols(X_valid, fit$mean) %*% U
+  list(U = if (!gaussian) U, values = ev$values,
        train = if (supervised) Xc %*% U,
-       valid = .center_cols(X_valid, fit$mean) %*% U,
+       valid = if (!gaussian) projected,
+       mean_sq = if (gaussian) colMeans(projected^2),
        lambda = if (!is.null(auto_method)) {
          if (auto_method == "oas") .lambda_oas_cov(fit$cov, nrow(X_train)) else .lambda_lw(Xc)
        })
@@ -269,7 +272,9 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
 #' returns the best model fit on full data.
 #'
 #' @param X Numeric matrix \code{[n_samples x n_features]}.
-#' @param y Optional labels for supervised tuning.
+#' @param y Optional labels for supervised tuning. With explicit
+#'   \code{scoring = "gaussian_loglik"}, only the length is checked.
+#'   Labels do not affect folds or scoring in that mode.
 #' @param methods Candidate whitening methods.
 #' @param n_comp_grid Optional integer grid for \code{n_comp}.
 #' @param var_threshold_grid Optional numeric grid in \code{(0, 1]} for
@@ -279,7 +284,12 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
 #' @param lambda_method Method used when \code{lambda = "auto"}.
 #' @param shrink_target Covariance shrinkage target passed to
 #'   \code{\link{whiten_model}}; one of \code{"identity"} or \code{"diagonal"}.
-#' @param cov_estimator_grid Candidate covariance estimators.
+#' @param cov_estimator_grid Candidate covariance estimators. Choices are
+#'   \code{"empirical"}, \code{"mcd"}, \code{"tyler"} and
+#'   \code{"regularized_tyler"}. The last uses a positive numeric
+#'   \code{lambda} inside each iteration and requires the identity target.
+#'   Its grid skips zero and \code{"auto"}. Each strength is fitted separately.
+#'   For both Tyler estimators a non-converged training fit fails its fold.
 #' @param sample_weight Optional sample weights (used in training folds).
 #' @param cv_folds Number of random folds. Stratification requires at least
 #'   this many samples per class. Ignored when \code{fold_id} is supplied.
@@ -290,12 +300,16 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
 #'   between the validation covariance and the identity, divided by the
 #'   square root of the output dimension. \code{"legacy"} uses the previous
 #'   negative sum of the absolute mean variance error and the off-diagonal
-#'   Frobenius norm. Both built-in covariance scores need two rows per fold.
+#'   Frobenius norm. These two scores need two validation rows per fold.
+#'   \code{"gaussian_loglik"} compares full-dimensional covariance models
+#'   by mean held-out Gaussian log density and allows singleton validation
+#'   folds. See Details.
 #' @param score_fn Optional custom scoring function. For unsupervised tuning,
 #'   called as \code{score_fn(Z_valid)}. For supervised tuning, called as
 #'   \code{score_fn(Z_train, y_train, Z_valid, y_valid)}. Each Z is a
 #'   matrix of transformed rows using only the training fit. Return one
-#'   finite number per fold. Higher scores win.
+#'   finite number per fold. Higher scores win. Leave this argument
+#'   \code{NULL} with \code{scoring = "gaussian_loglik"}.
 #' @param tyler_tol Convergence tolerance for Tyler covariance.
 #' @param tyler_max_iter Maximum iterations for Tyler covariance.
 #' @param tyler_eps Numerical stabilization floor for Tyler covariance.
@@ -304,7 +318,8 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
 #' @param sign_reference Optional reference vectors for sign stabilization.
 #' @param top_n Number of top configurations retained in the summary table.
 #' @param fast_tune Logical; if \code{TRUE} (default), use an analytic shrinkage
-#'   path for covariance-based methods (\code{"PCA"}, \code{"SVD"}, \code{"ZCA"})
+#'   path for \code{"PCA"}, \code{"SVD"} and \code{"ZCA"} (all methods for
+#'   \code{"gaussian_loglik"})
 #'   with empirical or Tyler covariance, \code{shrink_target = "identity"},
 #'   no \code{sample_weight}, and no
 #'   \code{sign_reference}. Each fold's covariance is eigendecomposed once (with
@@ -319,6 +334,19 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
 #'   subject or session IDs to hold out entire groups. Each training set
 #'   needs at least two rows and, for supervised scoring, all classes.
 #'
+#' @details For \code{scoring = "gaussian_loglik"}, each fold estimates a
+#'   center \eqn{\mu} and covariance \eqn{S} on the training rows. For a held-out
+#'   row \eqn{x} with \eqn{p} channels the score in nats is
+#'   \deqn{-\frac{1}{2}\left[p\log(2\pi) + \log\det S +
+#'   (x-\mu)^\top S^{-1}(x-\mu)\right].}
+#'   The fold score averages these log densities over its validation rows.
+#'   Higher scores indicate better predictive density under the Gaussian
+#'   model. All candidates must describe the same observed variables in the
+#'   same units. Leave \code{n_comp_grid} and \code{var_threshold_grid}
+#'   \code{NULL}. A reduced transform would need a model for the discarded
+#'   directions. All whitening methods give the same density for a fixed
+#'   center and covariance, so one method suffices to compare estimators.
+#'
 #' @return A list of class \code{whiten_tune} containing the best model,
 #'   best parameters, cross-validation ranking, the row assignments
 #'   \code{fold_id}, and a \code{failures} data frame with each failed
@@ -328,9 +356,18 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
 #'   folds (correlation spectrum for PCA-cor, 1 for full dimensions).
 #'   Folds are weighted equally. Ties in mean
 #'   score favor lower standard deviation, then the original grid order.
-#'   For built-in \code{"accuracy"} and \code{"unsupervised"} scores,
+#'   For built-in \code{"accuracy"}, \code{"unsupervised"} and
+#'   \code{"gaussian_loglik"} scores,
 #'   ranking compares means and standard deviations to 12 significant
 #'   digits to ignore roundoff. Custom scores retain full precision.
+#'   Gaussian results include \code{score_units} and \code{score_space}.
+#'   A selected Tyler fit includes \code{tyler_iterations} and
+#'   \code{tyler_converged} for the final fit.
+#'
+#' @references
+#' Engemann, D. A. and Gramfort, A. (2015). Automated model selection in
+#' covariance estimation and spatial whitening of MEG and EEG signals.
+#' NeuroImage, 108, 328-342. \doi{10.1016/j.neuroimage.2014.12.040}
 #'
 #' @seealso \code{\link{whiten_model}}, \code{\link{report_whitening}}
 #'
@@ -348,6 +385,13 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
 #' # Hold out one entire recording at a time
 #' sessions <- rep(c("A", "B", "C"), each = 50)
 #' auto_tune_whitening(X, methods = "ZCA", fold_id = sessions)
+#' # Compare training covariances using the held-out channels in original units.
+#' density_fit <- auto_tune_whitening(
+#'   X, methods = "ZCA", scoring = "gaussian_loglik", fold_id = sessions,
+#'   cov_estimator_grid = c("empirical", "regularized_tyler"),
+#'   lambda_grid = list("auto", 0.1, 0.5)
+#' )
+#' density_fit$ranking
 #'
 #' @export
 auto_tune_whitening <- function(X,
@@ -362,7 +406,8 @@ auto_tune_whitening <- function(X,
                                 sample_weight = NULL,
                                 cv_folds = 5L,
                                 seed = NULL,
-                                scoring = c("auto", "unsupervised", "accuracy", "legacy"),
+                                scoring = c("auto", "unsupervised", "accuracy", "legacy",
+                                            "gaussian_loglik"),
                                 score_fn = NULL,
                                 tyler_tol = 1e-6,
                                 tyler_max_iter = 200,
@@ -392,6 +437,13 @@ auto_tune_whitening <- function(X,
   if (!is.null(score_fn) && !is.function(score_fn)) {
     stop("score_fn must be NULL or a function.")
   }
+  gaussian <- identical(scoring, "gaussian_loglik")
+  if (gaussian && !is.null(score_fn)) {
+    stop("scoring='gaussian_loglik' requires score_fn = NULL.")
+  }
+  if (gaussian && (!is.null(n_comp_grid) || !is.null(var_threshold_grid))) {
+    stop("scoring='gaussian_loglik' requires full dimensions. Leave n_comp_grid and var_threshold_grid NULL.")
+  }
 
   .channel_names(X)
   methods <- unique(vapply(methods, .normalize_whiten_method, character(1)))
@@ -418,10 +470,13 @@ auto_tune_whitening <- function(X,
 
   cov_estimator_grid <- match.arg(
     cov_estimator_grid,
-    choices = c("empirical", "mcd", "tyler"),
+    choices = c("empirical", "mcd", "tyler", "regularized_tyler"),
     several.ok = TRUE
   )
   cov_estimator_grid <- unique(cov_estimator_grid)
+  if ("regularized_tyler" %in% cov_estimator_grid && shrink_target != "identity") {
+    stop("regularized_tyler requires shrink_target='identity'.")
+  }
 
   sample_weight <- .validate_sample_weight(sample_weight, n, allow_null = TRUE)
 
@@ -446,7 +501,7 @@ auto_tune_whitening <- function(X,
   fold_y <- if (supervised) y else NULL
   folds <- .make_cv_folds(n, cv_folds, fold_y, seed, fold_id)
   if (any(n - lengths(folds) < 2L)) stop("Each training set needs at least two rows.")
-  if (!supervised && is.null(score_fn) && any(lengths(folds) < 2L)) {
+  if (!supervised && !gaussian && is.null(score_fn) && any(lengths(folds) < 2L)) {
     stop("Unsupervised scoring needs at least two validation rows per fold.")
   }
   if (is.null(fold_id)) {
@@ -495,6 +550,7 @@ auto_tune_whitening <- function(X,
           if (is.character(lam) && identical(lam, "auto") && (!identical(cov_estimator, "empirical") || !is.null(sample_weight))) {
             next
           }
+          if (cov_estimator == "regularized_tyler" && lam == 0) next
 
           candidates[[idx]] <- list(
             method = method,
@@ -510,24 +566,38 @@ auto_tune_whitening <- function(X,
   }
 
   if (length(candidates) == 0L) {
+    if ("regularized_tyler" %in% cov_estimator_grid) {
+      stop("regularized_tyler requires a positive numeric lambda in lambda_grid.")
+    }
     stop("No valid tuning candidates were generated. Check lambda/cov_estimator/sample_weight compatibility.")
   }
 
+  require_convergence <- function(fit) {
+    if (identical(fit$tyler_converged, FALSE)) {
+      stop(sprintf("Tyler covariance did not converge after %d iterations.", fit$tyler_iterations))
+    }
+  }
+
   fit_candidate <- function(cfg, data, weights) {
-    whiten_model(
+    fit <- whiten_model(
       data, method = cfg$method, n_comp = cfg$n_comp, var_threshold = cfg$var_threshold,
       lambda = cfg$lambda, lambda_method = lambda_method, shrink_target = shrink_target,
       sample_weight = weights, cov_estimator = cfg$cov_estimator, tyler_tol = tyler_tol,
       tyler_max_iter = tyler_max_iter, tyler_eps = tyler_eps, eig_method = eig_method,
       fast = fast, sign_reference = sign_reference
     )
+    require_convergence(fit)
+    fit
   }
 
-  cov_methods <- c("PCA", "SVD", "ZCA")
+  # The full Gaussian likelihood uses the original covariance for every
+  # rotation, including correlation-based transforms and Cholesky.
+  cov_methods <- if (gaussian) methods else c("PCA", "SVD", "ZCA")
   use_cache <- fast_tune && shrink_target == "identity" && is.null(sample_weight) &&
     is.null(sign_reference) && any(methods %in% cov_methods)
-  # Avoid caching stochastic MCD fits. Both paths must use the same RNG sequence.
-  cache_estimators <- if (use_cache) setdiff(cov_estimator_grid, "mcd") else character()
+  # MCD is stochastic. Regularized Tyler changes the covariance inside each
+  # iteration, so its projections cannot be shared across lambda values.
+  cache_estimators <- if (use_cache) intersect(cov_estimator_grid, c("empirical", "tyler")) else character()
   need_auto <- any(vapply(lambda_values, is.character, logical(1)))
   # PCA and SVD have identical configurations and differ only in output
   # labels. Keep both public rows. Custom scorers can inspect the labels.
@@ -552,7 +622,7 @@ auto_tune_whitening <- function(X,
       # diagnostic. A single failed auto estimate must not exclude fixed lambdas.
       cache[[ce]] <- tryCatch(
         .tune_projections(X_train, X_valid, ce, supervised, auto_method,
-                          tyler_tol, tyler_max_iter, tyler_eps),
+                          tyler_tol, tyler_max_iter, tyler_eps, gaussian),
         error = function(e) NULL
       )
     }
@@ -561,12 +631,23 @@ auto_tune_whitening <- function(X,
       entry <- if (cfg$method %in% cov_methods) cache[[cfg$cov_estimator]]
       analytic <- FALSE
       if (!is.null(entry)) {
+        require_convergence(entry)
         lam <- if (is.character(cfg$lambda)) entry$lambda else cfg$lambda
         values <- .shrink_eigvals_identity(entry$values, lam)
         # Compare relative to the spectrum, including when EEG is in volts.
         # Let the full fit handle rank reduction and ambiguous eigenspaces.
         analytic <- is.finite(lam) && lam < 1 - 1e-9 && all(is.finite(values)) &&
           max(values) > 0 && min(values) > max(values) * .PD_REL_TOL
+      }
+      if (gaussian) {
+        # In the shared orthonormal basis the Mahalanobis term is a sum
+        # of squared projections divided by the fitted eigenvalues.
+        if (analytic && min(values) > max(values) * sqrt(.Machine$double.eps)) {
+          score <- .gaussian_loglik(d, sum(log(values)), sum(entry$mean_sq / values))
+        } else {
+          score <- .gaussian_loglik_fit(fit_candidate(cfg, X_train, weights), X_valid)
+        }
+        return(c(score, 1))
       }
       if (analytic) {
         k <- d
@@ -640,7 +721,7 @@ auto_tune_whitening <- function(X,
   }
   means <- ranking$mean_score[eligible]
   deviations <- ranking$sd_score[eligible]
-  if (scoring %in% c("unsupervised", "accuracy") && is.null(score_fn)) {
+  if (scoring %in% c("unsupervised", "accuracy", "gaussian_loglik") && is.null(score_fn)) {
     means <- signif(means, 12L)
     deviations <- signif(deviations, 12L)
   }
@@ -661,6 +742,15 @@ auto_tune_whitening <- function(X,
     fold_id = fold_id,
     failures = failures
   )
+  if (gaussian) {
+    out$score_units <- "nats per observation"
+    out$score_space <- "original"
+  }
+  if (!is.null(best_model$tyler_iterations)) {
+    out$tyler_converged <- best_model$tyler_converged
+    out$tyler_iterations <- best_model$tyler_iterations
+    out$lambda_method <- NA_character_
+  }
   class(out) <- "whiten_tune"
   out
 }
@@ -681,6 +771,8 @@ print.whiten_tune <- function(x, ...) {
   cat("  best n_comp :", if (is.null(bp$n_comp)) "NA" else bp$n_comp, "\n")
   cat("  best lambda :", .lambda_to_label(bp$lambda), "\n")
   cat("  best cov_est:", bp$cov_estimator, "\n")
+  if (!is.null(x$score_units)) cat("  score units :", x$score_units, "\n")
+  if (!is.null(x$tyler_iterations)) cat("  Tyler iterations:", x$tyler_iterations, "\n")
   if (NROW(x$failures)) {
     cat("  failed fold evaluations:", nrow(x$failures), "(see $failures)\n")
   }
@@ -789,6 +881,10 @@ report_whitening <- function(model,
     sprintf("- lambda_method: %s", fmt(model$lambda_method)),
     sprintf("- shrink_target: %s", fmt(if (!is.null(model$shrink_target)) model$shrink_target else "identity")),
     sprintf("- cov_estimator: %s", fmt(model$cov_estimator)),
+    if (identical(model$cov_estimator, "regularized_tyler"))
+      "- Regularization: lambda enters each Tyler iteration",
+    if (!is.null(model$tyler_converged)) sprintf("- tyler_converged: %s", model$tyler_converged),
+    if (!is.null(model$tyler_iterations)) sprintf("- tyler_iterations: %d", model$tyler_iterations),
     sprintf("- sample_weighted: %s", fmt(model$sample_weighted)),
     sprintf("- eig_method: %s", fmt(model$eig_method)),
     sprintf("- fast: %s", fmt(model$fast)),
@@ -814,6 +910,9 @@ report_whitening <- function(model,
   if (!is.null(tune_obj)) {
     lines <- c(lines, "", "## Tuning Summary", "")
     lines <- c(lines, sprintf("- Scoring: %s", tune_obj$scoring))
+    if (identical(tune_obj$scoring, "gaussian_loglik")) {
+      lines <- c(lines, "- Mean held-out log density in original channel space (nats per observation, equal fold weights)")
+    }
     lines <- c(lines, sprintf("- CV folds: %s", tune_obj$cv_folds))
     if (NROW(tune_obj$failures)) {
       lines <- c(lines, sprintf("- Failed fold evaluations: %d (see `failures` in the tuning result)",

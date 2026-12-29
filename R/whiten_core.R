@@ -175,11 +175,10 @@ whiten_fit <- function(Sigma,
 #' @param var_threshold Numeric in (0, 1]; cumulative explained variance
 #'   threshold for automatic component selection. Ignored by non-reduction
 #'   methods.
-#' @param lambda Numeric (0 to 1) or \code{"auto"}; regularization parameter
-#'   for covariance shrinkage.
-#'   0 = No regularization (Empirical covariance).
-#'   1 = Full shrinkage to target.
-#'   Values between 0 and 1 mix the two. Useful for high-dimensional/low-sample EEG data.
+#' @param lambda Numeric in [0, 1] for covariance shrinkage, or \code{"auto"}
+#'   for unweighted empirical covariance. Zero leaves the estimate unchanged
+#'   and one gives full shrinkage. For \code{"regularized_tyler"}, supply
+#'   a number in (0, 1] and use \code{shrink_target = "identity"}.
 #' @param lambda_method Method used when \code{lambda = "auto"}.
 #'   One of \code{"oas"} or \code{"lw"}.
 #' @param shrink_target Covariance shrinkage target; one of \code{"identity"}
@@ -194,11 +193,13 @@ whiten_fit <- function(Sigma,
 #'   a warning).
 #' @param sample_weight Optional non-negative sample weights with length
 #'   \code{nrow(X)}.
-#' @param cov_estimator Covariance estimator; one of \code{"empirical"},
-#'   \code{"mcd"}, or \code{"tyler"}.
-#' @param tyler_tol Convergence tolerance for \code{cov_estimator = "tyler"}.
-#' @param tyler_max_iter Maximum iterations for Tyler covariance estimation.
-#' @param tyler_eps Numerical stabilization floor for Tyler estimation.
+#' @param cov_estimator One of \code{"empirical"}, \code{"mcd"},
+#'   \code{"tyler"} or \code{"regularized_tyler"}. Both Tyler estimators
+#'   require \code{center = TRUE}.
+#' @param tyler_tol Relative Frobenius tolerance for the Tyler iterations.
+#' @param tyler_max_iter Maximum number of Tyler iterations.
+#' @param tyler_eps Numerical floor for squared Mahalanobis distances in
+#'   the Tyler iterations. Regularized Tyler uses unit-length directions.
 #' @param eig_method Eigen solver backend; one of \code{"auto"},
 #'   \code{"base"}, or \code{"rspectra"}.
 #' @param fast Logical; if \code{TRUE}, allow faster approximate settings
@@ -211,9 +212,35 @@ whiten_fit <- function(Sigma,
 #'   Only directions above the numerical rank tolerance can be retained.
 #'   Correlation-based methods require positive variances.
 #'
+#'   For short windows with more channels than observations,
+#'   \code{"regularized_tyler"} starts at the identity, shrinks each Tyler
+#'   update toward the identity by \code{lambda}, then normalizes the trace
+#'   to the number of channels (Chen, Wiesel and Hero, 2011, equations 8-9).
+#'   This completes the shrinkage step. In contrast, \code{"tyler"} applies
+#'   the supplied shrinkage once after estimating the scatter.
+#'
+#'   The published iteration estimates shape for centered elliptical data.
+#'   This implementation subtracts the weighted mean and uses normalized
+#'   sample weights in the iteration. Zero-weight rows do not contribute.
+#'   Regularized Tyler skips zero-length centered rows with a warning and
+#'   requires positive total variance. Both Tyler estimators recover scale
+#'   using the weighted median of positive squared Mahalanobis distances
+#'   divided by the median of a chi-squared distribution with one degree
+#'   of freedom per channel. This Gaussian calibration restores measurement
+#'   units. The empirical covariance of transformed data can differ from
+#'   the identity.
+#'
 #' @return A \code{whiten_model} with the fitted transform, \code{channel_names}
 #'   (NULL for positional matching) and \code{kept_rows} (original row indices
-#'   of the initial training data retained after omission).
+#'   of the initial training data retained after omission). For both Tyler
+#'   estimators, \code{tyler_converged} and \code{tyler_iterations} record
+#'   the convergence status and iteration count. If the iteration limit is
+#'   reached without convergence, the final iterate is returned with a warning.
+#'
+#' @references Chen, Y., Wiesel, A. and Hero, A. O. III (2011).
+#'   Robust Shrinkage Estimation of High-Dimensional Covariance Matrices.
+#'   \emph{IEEE Transactions on Signal Processing}, 59(9), 4097-4107.
+#'   \doi{10.1109/TSP.2011.2138698}
 #'
 #' @seealso \code{\link{predict.whiten_model}} to apply the model,
 #'   \code{\link{unwhiten}} for inverse transforms,
@@ -231,6 +258,10 @@ whiten_fit <- function(Sigma,
 #' Z <- predict(m, X_train)
 #' print(m)
 #'
+#' short <- whiten_model(X_train[1:10, ], method = "ZCA",
+#'                       cov_estimator = "regularized_tyler", lambda = 0.3)
+#' short$tyler_converged
+#'
 #' @export
 whiten_model <- function(X, center = TRUE,
                          method = c("SVD", "ZCA", "ZCA-cor",
@@ -240,7 +271,7 @@ whiten_model <- function(X, center = TRUE,
                          lambda = "auto",
                          lambda_method = c("oas", "lw"),
                          sample_weight = NULL,
-                         cov_estimator = c("empirical", "mcd", "tyler"),
+                         cov_estimator = c("empirical", "mcd", "tyler", "regularized_tyler"),
                          tyler_tol = 1e-6,
                          tyler_max_iter = 200,
                          tyler_eps = 1e-6,
@@ -282,6 +313,13 @@ whiten_model <- function(X, center = TRUE,
 
   .check_unit_interval(lambda, "lambda", allow_char_auto = TRUE)
   lambda_auto <- is.character(lambda)
+  internal_shrinkage <- cov_estimator == "regularized_tyler"
+  if (internal_shrinkage && (lambda_auto || lambda == 0)) {
+    stop("cov_estimator='regularized_tyler' requires a numeric lambda in (0, 1].")
+  }
+  if (internal_shrinkage && shrink_target != "identity") {
+    stop("cov_estimator='regularized_tyler' requires shrink_target='identity'.")
+  }
   sample_weight <- .validate_sample_weight(sample_weight, n, allow_null = TRUE)
   if (lambda_auto && !is.null(sample_weight)) {
     stop("lambda='auto' is not supported with sample_weight. Set a numeric lambda in [0, 1].")
@@ -341,7 +379,8 @@ whiten_model <- function(X, center = TRUE,
     cov_estimator = cov_estimator,
     tyler_tol = tyler_tol,
     tyler_max_iter = tyler_max_iter,
-    tyler_eps = tyler_eps
+    tyler_eps = tyler_eps,
+    lambda = lambda
   )
   mu <- cov_fit$mean
   names(mu) <- colnames(X)
@@ -359,7 +398,7 @@ whiten_model <- function(X, center = TRUE,
       lambda <- if (lambda_method_used == "ss") .lambda_ss(Xc) else .lambda_lw(Xc)
     }
   }
-  S <- .shrink_cov(S, lambda, target = shrink_target)
+  if (!internal_shrinkage) S <- .shrink_cov(S, lambda, target = shrink_target)
   fit <- .fit_cov_transform(S, method, n_comp, var_threshold, eig_method,
                             fast, sign_reference, lambda)
   W <- fit$W
@@ -386,6 +425,8 @@ whiten_model <- function(X, center = TRUE,
       eig_method = eig_method,
       fast = fast,
       cov_estimator = cov_estimator,
+      tyler_converged = cov_fit$tyler_converged,
+      tyler_iterations = cov_fit$tyler_iterations,
       sample_weighted = !is.null(sample_weight),
       U = decomp$U,
       D = decomp$D,

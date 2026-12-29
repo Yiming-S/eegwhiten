@@ -17,7 +17,8 @@ provided, \code{predict(object, data)} will be used.}
 \item{...}{Unused.}
 }
 \value{
-An object of class \code{"summary.whiten_model"}.
+An object of class \code{"summary.whiten_model"}. For Tyler fits,
+  the summary includes \code{tyler_converged} and \code{tyler_iterations}.
 }
 \description{
 Summarize a whitening model

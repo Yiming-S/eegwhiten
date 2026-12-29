@@ -11,7 +11,8 @@ euclidean_alignment(
   center = TRUE,
   tol = 1e-06,
   max_iter = 50,
-  eps = 1e-12
+  eps = 1e-12,
+  trim = 0
 )
 }
 \arguments{
@@ -36,6 +37,9 @@ the first named matrix's channel order.}
 
 \item{eps}{Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
 exceed \code{eps} times the largest for spectral transforms.}
+
+\item{trim}{Fraction in \code{[0, 1)} excluded from reference estimation.
+The default of zero uses all matrices.}
 }
 \value{
 A list with:
@@ -48,7 +52,10 @@ A list with:
     entries for covariance input).}
   \item{input_type}{Resolved input type (\code{"raw"} or \code{"cov"}).}
   \item{mean_method}{Mean method used.}
-  \item{model}{Alignment model object (class \code{"ea_model"}).}
+  \item{model}{Alignment model object (class \code{"ea_model"}).
+    With positive \code{trim}, \code{model$trimming} stores the fraction,
+    kept and dropped indices and distances to the initial mean.
+    All input matrices are aligned regardless of trimming.}
 }
 \description{
 Aligns a list of raw EEG matrices or covariance matrices to a global

@@ -50,19 +50,24 @@ riemann_distance <- function(A, B,
   }
   .check_spd_eps(eps)
   pair <- .prepare_covs(list(A, B))
-  A <- pair[[1L]]
-  B <- pair[[2L]]
+  .distances_from(pair[[1L]], pair[2L], metric, eps)[[1L]]
+}
 
+# Compute the reference transform once, even when ranking many epochs.
+.distances_from <- function(A, covs, metric, eps) {
   if (metric == "euclid") {
-    return(norm(A - B, type = "F"))
+    return(vapply(covs, function(B) norm(A - B, type = "F"), numeric(1)))
   }
   if (metric == "logeuclid") {
-    return(norm(.logm_spd(A, eps = eps) - .logm_spd(B, eps = eps), type = "F"))
+    log_A <- .logm_spd(A, eps)
+    return(vapply(covs, function(B) norm(log_A - .logm_spd(B, eps), type = "F"),
+                  numeric(1)))
   }
-  Ai2 <- .invsqrtm_spd(A, eps = eps)
-  M <- .symmetrize(Ai2 %*% B %*% Ai2)
-  ev <- .spd_eigen(M, eps)$values
-  sqrt(sum(log(ev) ^ 2))
+  Ai2 <- .invsqrtm_spd(A, eps)
+  vapply(covs, function(B) {
+    ev <- .spd_eigen(Ai2 %*% B %*% Ai2, eps)$values
+    sqrt(sum(log(ev)^2))
+  }, numeric(1))
 }
 
 #' Mean of a set of SPD covariance matrices
@@ -80,10 +85,29 @@ riemann_distance <- function(A, B,
 #' @param max_iter Maximum iterations for the Riemannian mean.
 #' @param eps Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
 #'   exceed \code{eps} times the largest for spectral transforms.
+#' @param trim Fraction in \code{[0, 1)} excluded from reference estimation.
+#'   The default of zero uses all matrices.
+#' @param return_info If \code{TRUE}, return the mean and trimming diagnostics.
+#'
+#' @details First compute the mean of all training covariances. Rank them by
+#'   distance to this mean using the same metric. Exclude the farthest
+#'   \code{floor(trim * n)} matrices and recompute the mean once. At the
+#'   cutoff, relative ties within \code{1e-11} favor earlier input positions.
+#'   With just two matrices the mean is their midpoint, so they always tie.
+#'   Choose the fraction using training data only. A distant observation may
+#'   be a valid member of a minority class.
 #'
 #' @return A \code{[p x p]} SPD matrix. Named inputs are matched to the first
 #'   named covariance. The Riemannian solver shortens steps when the tangent
 #'   residual stalls and warns if the requested tolerance is not reached.
+#'   With \code{return_info = TRUE}, the result is a list containing
+#'   \code{mean}, \code{trim}, the original integer indices \code{kept} and
+#'   \code{dropped}, and \code{distances} from the initial mean in input order.
+#'
+#' @references Uehara, T., Sartori, M., Tanaka, T., and Fiori, S. (2017).
+#'   Robust averaging of covariances for EEG recordings classification in
+#'   motor imagery brain-computer interfaces. Neural Computation, 29, 1631-1666.
+#'   \doi{10.1162/NECO_a_00963}
 #'
 #' @family riemannian
 #' @seealso \code{\link{riemann_distance}}, \code{\link{barycenter_whitener}},
@@ -94,14 +118,58 @@ riemann_distance <- function(A, B,
 #' covs <- lapply(1:5, function(i) cov(matrix(rnorm(200 * 4), 200, 4)))
 #' M <- spd_mean(covs, metric = "riemann")
 #' dim(M)
+#' training <- c(covs, list(100 * diag(4)))
+#' robust <- spd_mean(training, trim = 0.2, return_info = TRUE)
+#' robust$dropped
+#' tangent_space(covs[1:2], ref = robust$mean)
 #'
 #' @export
 spd_mean <- function(covs,
                      metric = c("riemann", "logeuclid", "euclid"),
-                     tol = 1e-6, max_iter = 50, eps = 1e-12) {
+                     tol = 1e-6, max_iter = 50, eps = 1e-12,
+                     trim = 0, return_info = FALSE) {
   metric <- match.arg(metric)
   .check_mean_controls(tol, max_iter, eps)
-  .mean_covs(.prepare_covs(covs), metric, tol, max_iter, eps)
+  if (!is.logical(return_info) || length(return_info) != 1L || is.na(return_info)) {
+    stop("return_info must be TRUE or FALSE.")
+  }
+  fit <- .fit_cov_reference(.prepare_covs(covs), metric, tol, max_iter, eps,
+                            trim, diagnostics = return_info)
+  if (return_info) c(list(mean = fit$mean), fit$trimming) else fit$mean
+}
+
+.check_trim <- function(trim) {
+  if (!is.numeric(trim) || length(trim) != 1L || !is.null(dim(trim)) ||
+      !is.finite(trim) || trim < 0 || trim >= 1) {
+    stop("trim must be a finite fraction in [0, 1).")
+  }
+}
+
+.fit_cov_reference <- function(covs, metric, tol, max_iter, eps, trim, diagnostics = FALSE) {
+  .check_trim(trim)
+  M <- .mean_covs(covs, metric, tol, max_iter, eps)
+  if (trim == 0 && !diagnostics) return(list(mean = M))
+
+  n <- length(covs)
+  distances <- .distances_from(M, covs, metric, eps)
+  if (any(!is.finite(distances))) stop("Non-finite distance to the initial mean.")
+  keep <- seq_len(n)
+  # Compare fractions at the boundary: 49 * (1 / 49) can round below 1.
+  n_drop <- floor(n * trim)
+  if (n_drop / n > trim) n_drop <- n_drop - 1
+  if ((n_drop + 1) / n <= trim) n_drop <- n_drop + 1
+  if (n_drop > 0) {
+    count <- n - n_drop
+    d <- unname(distances)
+    cutoff <- sort.int(d, partial = count)[count]
+    tied <- if (n == 2L) rep(TRUE, n) else abs(d - cutoff) <= 1e-11 * cutoff
+    nearer <- which(!tied & d < cutoff)
+    keep <- sort(c(nearer, which(tied)[seq_len(count - length(nearer))]))
+    M <- .mean_covs(covs[keep], metric, tol, max_iter, eps)
+  }
+  list(mean = M, trimming = list(trim = trim, kept = keep,
+                                dropped = setdiff(seq_len(n), keep),
+                                distances = distances))
 }
 
 .mean_covs <- function(cov_list, metric, tol, max_iter, eps) {
@@ -132,10 +200,13 @@ spd_mean <- function(covs,
 #' @param tol,max_iter Convergence controls for the Riemannian mean.
 #' @param eps Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
 #'   exceed \code{eps} times the largest for spectral transforms.
+#' @inheritParams spd_mean
 #'
 #' @return An \code{ea_model} object (see \code{\link{euclidean_alignment}})
 #'   with the whitening matrix \code{W} and reference covariance \code{M}; apply
 #'   it with \code{predict()} and invert with \code{\link{inverse_ea}}.
+#'   For positive \code{trim}, \code{trimming} records the fraction, indices
+#'   kept and dropped, and distances to the initial mean.
 #'
 #' @family alignment
 #' @seealso \code{\link{spd_mean}}, \code{\link{euclidean_alignment}},
@@ -151,12 +222,15 @@ spd_mean <- function(covs,
 #' @export
 barycenter_whitener <- function(covs,
                                 metric = c("riemann", "logeuclid", "euclid"),
-                                tol = 1e-6, max_iter = 50, eps = 1e-12) {
+                                tol = 1e-6, max_iter = 50, eps = 1e-12,
+                                trim = 0) {
   metric <- match.arg(metric)
-  M <- spd_mean(covs, metric = metric, tol = tol, max_iter = max_iter, eps = eps)
+  .check_mean_controls(tol, max_iter, eps)
+  fit <- .fit_cov_reference(.prepare_covs(covs), metric, tol, max_iter, eps, trim)
+  M <- fit$mean
   W <- .invsqrtm_spd(M, eps = eps)
 
-  structure(
+  model <- structure(
     list(
       W = W,
       reference_cov = M,
@@ -169,4 +243,6 @@ barycenter_whitener <- function(covs,
     ),
     class = "ea_model"
   )
+  model$trimming <- fit$trimming
+  model
 }

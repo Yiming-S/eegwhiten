@@ -9,7 +9,8 @@ barycenter_whitener(
   metric = c("riemann", "logeuclid", "euclid"),
   tol = 1e-06,
   max_iter = 50,
-  eps = 1e-12
+  eps = 1e-12,
+  trim = 0
 )
 }
 \arguments{
@@ -23,11 +24,16 @@ barycenter_whitener(
 
 \item{eps}{Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
 exceed \code{eps} times the largest for spectral transforms.}
+
+\item{trim}{Fraction in \code{[0, 1)} excluded from reference estimation.
+The default of zero uses all matrices.}
 }
 \value{
 An \code{ea_model} object (see \code{\link{euclidean_alignment}})
   with the whitening matrix \code{W} and reference covariance \code{M}; apply
   it with \code{predict()} and invert with \code{\link{inverse_ea}}.
+  For positive \code{trim}, \code{trimming} records the fraction, indices
+  kept and dropped, and distances to the initial mean.
 }
 \description{
 Builds a single linear whitener \code{W = M^{-1/2}}, where \code{M} is the

@@ -13,7 +13,7 @@ whiten_model(
   lambda = "auto",
   lambda_method = c("oas", "lw"),
   sample_weight = NULL,
-  cov_estimator = c("empirical", "mcd", "tyler"),
+  cov_estimator = c("empirical", "mcd", "tyler", "regularized_tyler"),
   tyler_tol = 1e-06,
   tyler_max_iter = 200,
   tyler_eps = 1e-06,
@@ -41,11 +41,10 @@ Only applicable for "PCA", "PCA-cor", and "SVD".}
 threshold for automatic component selection. Ignored by non-reduction
 methods.}
 
-\item{lambda}{Numeric (0 to 1) or \code{"auto"}; regularization parameter
-for covariance shrinkage.
-0 = No regularization (Empirical covariance).
-1 = Full shrinkage to target.
-Values between 0 and 1 mix the two. Useful for high-dimensional/low-sample EEG data.}
+\item{lambda}{Numeric in [0, 1] for covariance shrinkage, or \code{"auto"}
+for unweighted empirical covariance. Zero leaves the estimate unchanged
+and one gives full shrinkage. For \code{"regularized_tyler"}, supply
+a number in (0, 1] and use \code{shrink_target = "identity"}.}
 
 \item{lambda_method}{Method used when \code{lambda = "auto"}.
 One of \code{"oas"} or \code{"lw"}.}
@@ -53,14 +52,16 @@ One of \code{"oas"} or \code{"lw"}.}
 \item{sample_weight}{Optional non-negative sample weights with length
 \code{nrow(X)}.}
 
-\item{cov_estimator}{Covariance estimator; one of \code{"empirical"},
-\code{"mcd"}, or \code{"tyler"}.}
+\item{cov_estimator}{One of \code{"empirical"}, \code{"mcd"},
+\code{"tyler"} or \code{"regularized_tyler"}. Both Tyler estimators
+require \code{center = TRUE}.}
 
-\item{tyler_tol}{Convergence tolerance for \code{cov_estimator = "tyler"}.}
+\item{tyler_tol}{Relative Frobenius tolerance for the Tyler iterations.}
 
-\item{tyler_max_iter}{Maximum iterations for Tyler covariance estimation.}
+\item{tyler_max_iter}{Maximum number of Tyler iterations.}
 
-\item{tyler_eps}{Numerical stabilization floor for Tyler estimation.}
+\item{tyler_eps}{Numerical floor for squared Mahalanobis distances in
+the Tyler iterations. Regularized Tyler uses unit-length directions.}
 
 \item{eig_method}{Eigen solver backend; one of \code{"auto"},
 \code{"base"}, or \code{"rspectra"}.}
@@ -86,7 +87,10 @@ a warning).}
 \value{
 A \code{whiten_model} with the fitted transform, \code{channel_names}
   (NULL for positional matching) and \code{kept_rows} (original row indices
-  of the initial training data retained after omission).
+  of the initial training data retained after omission). For both Tyler
+  estimators, \code{tyler_converged} and \code{tyler_iterations} record
+  the convergence status and iteration count. If the iteration limit is
+  reached without convergence, the final iterate is returned with a warning.
 }
 \description{
 The input matrix \code{X} is assumed to have trials/epochs in rows
@@ -99,6 +103,24 @@ With a rank-deficient covariance, use shrinkage or specify
   \code{n_comp} or \code{var_threshold} for PCA, PCA-cor or SVD.
   Only directions above the numerical rank tolerance can be retained.
   Correlation-based methods require positive variances.
+
+  For short windows with more channels than observations,
+  \code{"regularized_tyler"} starts at the identity, shrinks each Tyler
+  update toward the identity by \code{lambda}, then normalizes the trace
+  to the number of channels (Chen, Wiesel and Hero, 2011, equations 8-9).
+  This completes the shrinkage step. In contrast, \code{"tyler"} applies
+  the supplied shrinkage once after estimating the scatter.
+
+  The published iteration estimates shape for centered elliptical data.
+  This implementation subtracts the weighted mean and uses normalized
+  sample weights in the iteration. Zero-weight rows do not contribute.
+  Regularized Tyler skips zero-length centered rows with a warning and
+  requires positive total variance. Both Tyler estimators recover scale
+  using the weighted median of positive squared Mahalanobis distances
+  divided by the median of a chi-squared distribution with one degree
+  of freedom per channel. This Gaussian calibration restores measurement
+  units. The empirical covariance of transformed data can differ from
+  the identity.
 }
 \examples{
 set.seed(42)
@@ -110,6 +132,16 @@ m <- whiten_model(X_train, method = "PCA", var_threshold = 0.95,
 Z <- predict(m, X_train)
 print(m)
 
+short <- whiten_model(X_train[1:10, ], method = "ZCA",
+                      cov_estimator = "regularized_tyler", lambda = 0.3)
+short$tyler_converged
+
+}
+\references{
+Chen, Y., Wiesel, A. and Hero, A. O. III (2011).
+  Robust Shrinkage Estimation of High-Dimensional Covariance Matrices.
+  \emph{IEEE Transactions on Signal Processing}, 59(9), 4097-4107.
+  \doi{10.1109/TSP.2011.2138698}
 }
 \seealso{
 \code{\link{predict.whiten_model}} to apply the model,

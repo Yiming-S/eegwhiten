@@ -25,7 +25,7 @@
 }
 
 # Use an explicit reference's channel order, or the first named covariance.
-.prepare_covs <- function(covs, expected = NULL) {
+.prepare_covs <- function(covs, expected = NULL, require_pd = TRUE) {
   cov_list <- .as_cov_list(covs)
   if (!length(cov_list)) stop("No covariance matrices provided.")
   p <- ncol(cov_list[[1]])
@@ -36,13 +36,17 @@
     }
     if (!ncol(C) || nrow(C) != ncol(C)) stop("Each covariance must be nonempty and square.")
     if (ncol(C) != p) stop("All covariances must share the same dimension.")
+    if (!is.null(expected) && p != length(expected)) {
+      stop(sprintf("Expected covariance dimension %d, got %d.", length(expected), p))
+    }
     C <- .align_cov_channels(C, expected)
     if (is.null(expected)) expected <- colnames(C)
     if (max(abs(C - t(C))) > 1e-8 * max(abs(C))) {
       stop("Each covariance must be symmetric.")
     }
     C <- .symmetrize(C)
-    .check_symmetric_pd(C, require_pd = TRUE, return_eigen = FALSE)
+    # Subspace fitting checks semidefiniteness explicitly before projection.
+    if (require_pd) .check_symmetric_pd(C, require_pd = TRUE, return_eigen = FALSE)
     cov_list[[i]] <- C
   }
   if (!is.null(expected)) {
@@ -61,22 +65,30 @@
 #' recentering.
 #'
 #' @param X_tensor Numeric 3D array \code{[n_trials, n_channels, n_time]}.
-#' @param lambda Numeric in \code{[0, 1]} or the string \code{"auto"}; optional
-#'   shrinkage of each covariance toward a scaled identity
+#' @param lambda For empirical covariances, a number in \code{[0, 1]} or
+#'   \code{"auto"} controls shrinkage toward a scaled identity
 #'   (\code{(1 - lambda) C + lambda (tr(C)/p) I}). \code{"auto"} selects a
 #'   per-epoch Ledoit-Wolf intensity from that epoch's time samples. Useful when
 #'   the number of time samples is small relative to the number of channels.
-#'   Defaults to 0 (no shrinkage). When \code{n_time <= n_channels}, covariances
+#'   Defaults to 0 (no shrinkage). When \code{center = TRUE} and
+#'   \code{n_time <= n_channels}, empirical covariances
 #'   are rank-deficient (not positive-definite) unless \code{lambda > 0}; a
 #'   warning is emitted in that case.
 #' @param center Logical; whether to subtract each channel's mean over time
 #'   before computing the covariance.
 #' @param shrinkage Deprecated; use \code{lambda}.
+#' @param cov_estimator Use empirical covariance (default) or
+#'   \code{"regularized_tyler"} for the trace-normalized shrinkage iteration
+#'   described in \code{\link{whiten_model}}. The latter requires
+#'   \code{center = TRUE} and a numeric \code{lambda} in \code{(0, 1]}.
+#'   The iteration incorporates this intensity once per step.
+#' @inheritParams whiten_model
 #'
 #' @return A list of \code{[n_channels x n_channels]} covariance matrices,
 #'   one per trial. They are suitable as
-#'   \code{\link{tangent_space}} input when positive-definite. A flat epoch
-#'   still has zero covariance after shrinkage.
+#'   \code{\link{tangent_space}} input when positive-definite. An epoch with
+#'   zero total variance after centering gives a zero empirical covariance
+#'   and an error with regularized Tyler estimation.
 #'
 #' @family riemannian
 #' @seealso \code{\link{tangent_space}}, \code{\link{recenter}}
@@ -86,9 +98,14 @@
 #' X <- array(rnorm(20 * 8 * 64), dim = c(20, 8, 64))
 #' covs <- epoch_covariances(X, lambda = 0.05)
 #' length(covs)
+#' short <- epoch_covariances(X[, , 1:6], lambda = 0.4,
+#'                            cov_estimator = "regularized_tyler")
 #'
 #' @export
-epoch_covariances <- function(X_tensor, lambda = 0, center = TRUE, shrinkage = NULL) {
+epoch_covariances <- function(X_tensor, lambda = 0, center = TRUE, shrinkage = NULL,
+                              cov_estimator = c("empirical", "regularized_tyler"),
+                              tyler_tol = 1e-6, tyler_max_iter = 200, tyler_eps = 1e-6) {
+  cov_estimator <- match.arg(cov_estimator)
   if (!is.null(shrinkage)) {
     warning("'shrinkage' is deprecated; use 'lambda'.", call. = FALSE)
     lambda <- shrinkage
@@ -103,6 +120,10 @@ epoch_covariances <- function(X_tensor, lambda = 0, center = TRUE, shrinkage = N
   lambda_auto <- is.character(lambda)
   if (!is.logical(center) || length(center) != 1L || is.na(center)) {
     stop("center must be TRUE or FALSE.")
+  }
+  robust <- cov_estimator == "regularized_tyler"
+  if (robust && (!center || lambda_auto || lambda <= 0)) {
+    stop("regularized_tyler requires center = TRUE and numeric lambda in (0, 1].")
   }
 
   dims <- dim(X_tensor)
@@ -120,6 +141,12 @@ epoch_covariances <- function(X_tensor, lambda = 0, center = TRUE, shrinkage = N
     # Trial slice is [n_channels x n_time].
     Xi <- matrix(X_tensor[i, , ], nrow = n_channels, ncol = n_time)
     if (!is.null(channels)) rownames(Xi) <- channels
+    if (robust) {
+      fit <- .estimate_covariance(t(Xi), center = TRUE, cov_estimator = cov_estimator,
+                                  lambda = lambda, tyler_tol = tyler_tol,
+                                  tyler_max_iter = tyler_max_iter, tyler_eps = tyler_eps)
+      return(.align_cov_channels(fit$cov, channels))
+    }
     if (center) Xi <- Xi - rowMeans(Xi)
     C <- .symmetrize(tcrossprod(Xi) / (n_time - 1L))
     # "auto" picks a per-epoch Ledoit-Wolf intensity from the time samples
@@ -153,12 +180,17 @@ epoch_covariances <- function(X_tensor, lambda = 0, center = TRUE, shrinkage = N
 #'   \code{"euclid"}.
 #' @param tol Tolerance for \code{"riemann"} mean convergence.
 #' @param max_iter Maximum iterations for \code{"riemann"} mean.
+#' @param trim Fraction of training covariances excluded when estimating the
+#'   reference. See \code{\link{spd_mean}}. Use zero with an explicit \code{ref}.
 #' @param eps Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
 #'   exceed \code{eps} times the largest for spectral transforms.
 #'
 #' @return A numeric matrix \code{[n x p(p+1)/2]} of tangent-space features.
 #'   The reference and metadata are attached as attributes \code{"reference"},
-#'   \code{"p"}, \code{"eps"}, and \code{"mean_method"}.
+#'   \code{"p"}, \code{"eps"}, and \code{"mean_method"}. With positive
+#'   \code{trim}, the \code{"trimming"} attribute records the fraction,
+#'   kept and dropped indices, and distances to the initial mean. All
+#'   input covariances are mapped, including those excluded from the fit.
 #'
 #' @references
 #' Barachant, A., Bonnet, S., Congedo, M., and Jutten, C. (2012). Multiclass
@@ -181,13 +213,17 @@ tangent_space <- function(covs,
                           mean_method = c("riemann", "logeuclid", "euclid"),
                           tol = 1e-6,
                           max_iter = 50,
-                          eps = 1e-12) {
+                          eps = 1e-12,
+                          trim = 0) {
   mean_method <- match.arg(mean_method)
   .check_mean_controls(tol, max_iter, eps)
   if (is.null(ref)) {
     cov_list <- .prepare_covs(covs)
-    ref <- .mean_covs(cov_list, mean_method, tol, max_iter, eps)
+    fit <- .fit_cov_reference(cov_list, mean_method, tol, max_iter, eps, trim)
+    ref <- fit$mean
   } else {
+    .check_trim(trim)
+    if (trim > 0) stop("trim must be zero when ref is supplied.")
     ref <- .prepare_covs(list(ref))[[1L]]
     cov_list <- .prepare_covs(covs, colnames(ref))
     if (ncol(ref) != ncol(cov_list[[1]])) stop("ref and covariances must have the same dimensions.")
@@ -208,6 +244,7 @@ tangent_space <- function(covs,
   attr(V, "eps") <- eps
   attr(V, "p") <- p
   attr(V, "mean_method") <- mean_method
+  if (trim > 0) attr(V, "trimming") <- fit$trimming
   V
 }
 

@@ -4,17 +4,27 @@
 \alias{epoch_covariances}
 \title{Per-epoch channel covariance matrices from an EEG tensor}
 \usage{
-epoch_covariances(X_tensor, lambda = 0, center = TRUE, shrinkage = NULL)
+epoch_covariances(
+  X_tensor,
+  lambda = 0,
+  center = TRUE,
+  shrinkage = NULL,
+  cov_estimator = c("empirical", "regularized_tyler"),
+  tyler_tol = 1e-06,
+  tyler_max_iter = 200,
+  tyler_eps = 1e-06
+)
 }
 \arguments{
 \item{X_tensor}{Numeric 3D array \code{[n_trials, n_channels, n_time]}.}
 
-\item{lambda}{Numeric in \code{[0, 1]} or the string \code{"auto"}; optional
-shrinkage of each covariance toward a scaled identity
+\item{lambda}{For empirical covariances, a number in \code{[0, 1]} or
+\code{"auto"} controls shrinkage toward a scaled identity
 (\code{(1 - lambda) C + lambda (tr(C)/p) I}). \code{"auto"} selects a
 per-epoch Ledoit-Wolf intensity from that epoch's time samples. Useful when
 the number of time samples is small relative to the number of channels.
-Defaults to 0 (no shrinkage). When \code{n_time <= n_channels}, covariances
+Defaults to 0 (no shrinkage). When \code{center = TRUE} and
+\code{n_time <= n_channels}, empirical covariances
 are rank-deficient (not positive-definite) unless \code{lambda > 0}; a
 warning is emitted in that case.}
 
@@ -22,12 +32,26 @@ warning is emitted in that case.}
 before computing the covariance.}
 
 \item{shrinkage}{Deprecated; use \code{lambda}.}
+
+\item{cov_estimator}{Use empirical covariance (default) or
+\code{"regularized_tyler"} for the trace-normalized shrinkage iteration
+described in \code{\link{whiten_model}}. The latter requires
+\code{center = TRUE} and a numeric \code{lambda} in \code{(0, 1]}.
+The iteration incorporates this intensity once per step.}
+
+\item{tyler_tol}{Relative Frobenius tolerance for the Tyler iterations.}
+
+\item{tyler_max_iter}{Maximum number of Tyler iterations.}
+
+\item{tyler_eps}{Numerical floor for squared Mahalanobis distances in
+the Tyler iterations. Regularized Tyler uses unit-length directions.}
 }
 \value{
 A list of \code{[n_channels x n_channels]} covariance matrices,
   one per trial. They are suitable as
-  \code{\link{tangent_space}} input when positive-definite. A flat epoch
-  still has zero covariance after shrinkage.
+  \code{\link{tangent_space}} input when positive-definite. An epoch with
+  zero total variance after centering gives a zero empirical covariance
+  and an error with regularized Tyler estimation.
 }
 \description{
 Computes one channel-by-channel covariance matrix per trial/epoch from a
@@ -40,12 +64,15 @@ set.seed(1)
 X <- array(rnorm(20 * 8 * 64), dim = c(20, 8, 64))
 covs <- epoch_covariances(X, lambda = 0.05)
 length(covs)
+short <- epoch_covariances(X[, , 1:6], lambda = 0.4,
+                           cov_estimator = "regularized_tyler")
 
 }
 \seealso{
 \code{\link{tangent_space}}, \code{\link{recenter}}
 
 Other riemannian: 
+\code{\link{fit_cov_subspace}()},
 \code{\link{riemann_distance}()},
 \code{\link{spd_mean}()},
 \code{\link{tangent_space}()},

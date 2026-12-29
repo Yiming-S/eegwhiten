@@ -13,7 +13,7 @@ whiten_matrix(
   lambda = "auto",
   lambda_method = c("oas", "lw"),
   sample_weight = NULL,
-  cov_estimator = c("empirical", "mcd", "tyler"),
+  cov_estimator = c("empirical", "mcd", "tyler", "regularized_tyler"),
   tyler_tol = 1e-06,
   tyler_max_iter = 200,
   tyler_eps = 1e-06,
@@ -48,14 +48,17 @@ One of \code{"oas"} or \code{"lw"}.}
 \item{sample_weight}{Optional non-negative sample weights with
 length \code{nrow(X)}.}
 
-\item{cov_estimator}{Covariance estimator; one of \code{"empirical"},
-\code{"mcd"}, or \code{"tyler"}.}
+\item{cov_estimator}{One of \code{"empirical"}, \code{"mcd"},
+\code{"tyler"} or \code{"regularized_tyler"}. The last option requires
+\code{center = TRUE}, a numeric \code{lambda} in (0, 1] and the identity
+target. See \code{\link{whiten_model}} for the iteration and scale.}
 
-\item{tyler_tol}{Convergence tolerance for \code{cov_estimator = "tyler"}.}
+\item{tyler_tol}{Relative Frobenius tolerance for the Tyler iterations.}
 
-\item{tyler_max_iter}{Maximum iterations for Tyler covariance estimation.}
+\item{tyler_max_iter}{Maximum number of Tyler iterations.}
 
-\item{tyler_eps}{Numerical stabilization floor for Tyler estimation.}
+\item{tyler_eps}{Numerical floor for squared Mahalanobis distances in
+the Tyler iterations. Regularized Tyler uses unit-length directions.}
 
 \item{eig_method}{Eigen solver backend; one of \code{"auto"},
 \code{"base"}, or \code{"rspectra"}.}

@@ -2,6 +2,16 @@
 # S3 methods for whiten_model objects
 ############################################################
 
+.print_tyler_status <- function(x) {
+  if (identical(x$cov_estimator, "regularized_tyler")) {
+    cat("  lambda_mode : applied within each Tyler iteration\n")
+  }
+  if (!is.null(x$tyler_converged)) {
+    cat("  tyler_converged:", x$tyler_converged, "\n")
+    cat("  tyler_iterations:", x$tyler_iterations, "\n")
+  }
+}
+
 #' Print a whitening model
 #'
 #' @param x A \code{whiten_model} object.
@@ -46,6 +56,7 @@ print.whiten_model <- function(x, ...) {
   cat("  eig_method  :", show_val(eig_method), "\n")
   cat("  fast_mode   :", show_val(fast_mode), "\n")
   cat("  cov_estimator:", show_val(cov_estimator), "\n")
+  .print_tyler_status(x)
   cat("  weighted_fit:", show_val(sample_weighted), "\n")
   cat("  n_obs       :", show_val(n_obs), "\n")
   cat("  updates     :", show_val(update_count), "\n")
@@ -65,7 +76,8 @@ print.whiten_model <- function(x, ...) {
 #'   provided, \code{predict(object, data)} will be used.
 #' @param ... Unused.
 #'
-#' @return An object of class \code{"summary.whiten_model"}.
+#' @return An object of class \code{"summary.whiten_model"}. For Tyler fits,
+#'   the summary includes \code{tyler_converged} and \code{tyler_iterations}.
 #'
 #' @examples
 #' X <- matrix(rnorm(200 * 6), 200, 6)
@@ -104,6 +116,8 @@ summary.whiten_model <- function(object, data = NULL, Z = NULL, ...) {
     eig_method = if (!is.null(object$eig_method)) object$eig_method else NA_character_,
     fast = if (!is.null(object$fast)) object$fast else NA,
     cov_estimator = if (!is.null(object$cov_estimator)) object$cov_estimator else NA_character_,
+    tyler_converged = object$tyler_converged,
+    tyler_iterations = object$tyler_iterations,
     sample_weighted = if (!is.null(object$sample_weighted)) object$sample_weighted else NA,
     n_obs = if (!is.null(object$n_obs)) object$n_obs else NA_integer_,
     update_count = if (!is.null(object$update_count)) object$update_count else 0L,
@@ -141,6 +155,7 @@ print.summary.whiten_model <- function(x, ...) {
   cat("  eig_method  :", show_val(x$eig_method), "\n")
   cat("  fast_mode   :", show_val(x$fast), "\n")
   cat("  cov_estimator:", show_val(x$cov_estimator), "\n")
+  .print_tyler_status(x)
   cat("  weighted_fit:", show_val(x$sample_weighted), "\n")
   cat("  n_obs       :", show_val(x$n_obs), "\n")
   cat("  updates     :", show_val(x$update_count), "\n")

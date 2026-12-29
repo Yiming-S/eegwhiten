@@ -17,7 +17,7 @@ auto_tune_whitening(
   sample_weight = NULL,
   cv_folds = 5L,
   seed = NULL,
-  scoring = c("auto", "unsupervised", "accuracy", "legacy"),
+  scoring = c("auto", "unsupervised", "accuracy", "legacy", "gaussian_loglik"),
   score_fn = NULL,
   tyler_tol = 1e-06,
   tyler_max_iter = 200,
@@ -33,7 +33,9 @@ auto_tune_whitening(
 \arguments{
 \item{X}{Numeric matrix \code{[n_samples x n_features]}.}
 
-\item{y}{Optional labels for supervised tuning.}
+\item{y}{Optional labels for supervised tuning. With explicit
+\code{scoring = "gaussian_loglik"}, only the length is checked.
+Labels do not affect folds or scoring in that mode.}
 
 \item{methods}{Candidate whitening methods.}
 
@@ -50,7 +52,12 @@ in \code{[0, 1]} and \code{"auto"}.}
 \item{shrink_target}{Covariance shrinkage target passed to
 \code{\link{whiten_model}}; one of \code{"identity"} or \code{"diagonal"}.}
 
-\item{cov_estimator_grid}{Candidate covariance estimators.}
+\item{cov_estimator_grid}{Candidate covariance estimators. Choices are
+\code{"empirical"}, \code{"mcd"}, \code{"tyler"} and
+\code{"regularized_tyler"}. The last uses a positive numeric
+\code{lambda} inside each iteration and requires the identity target.
+Its grid skips zero and \code{"auto"}. Each strength is fitted separately.
+For both Tyler estimators a non-converged training fit fails its fold.}
 
 \item{sample_weight}{Optional sample weights (used in training folds).}
 
@@ -65,13 +72,17 @@ unsupervised score is the negative Frobenius norm of the difference
 between the validation covariance and the identity, divided by the
 square root of the output dimension. \code{"legacy"} uses the previous
 negative sum of the absolute mean variance error and the off-diagonal
-Frobenius norm. Both built-in covariance scores need two rows per fold.}
+Frobenius norm. These two scores need two validation rows per fold.
+\code{"gaussian_loglik"} compares full-dimensional covariance models
+by mean held-out Gaussian log density and allows singleton validation
+folds. See Details.}
 
 \item{score_fn}{Optional custom scoring function. For unsupervised tuning,
 called as \code{score_fn(Z_valid)}. For supervised tuning, called as
 \code{score_fn(Z_train, y_train, Z_valid, y_valid)}. Each Z is a
 matrix of transformed rows using only the training fit. Return one
-finite number per fold. Higher scores win.}
+finite number per fold. Higher scores win. Leave this argument
+\code{NULL} with \code{scoring = "gaussian_loglik"}.}
 
 \item{tyler_tol}{Convergence tolerance for Tyler covariance.}
 
@@ -88,7 +99,8 @@ finite number per fold. Higher scores win.}
 \item{top_n}{Number of top configurations retained in the summary table.}
 
 \item{fast_tune}{Logical; if \code{TRUE} (default), use an analytic shrinkage
-path for covariance-based methods (\code{"PCA"}, \code{"SVD"}, \code{"ZCA"})
+path for \code{"PCA"}, \code{"SVD"} and \code{"ZCA"} (all methods for
+\code{"gaussian_loglik"})
 with empirical or Tyler covariance, \code{shrink_target = "identity"},
 no \code{sample_weight}, and no
 \code{sign_reference}. Each fold's covariance is eigendecomposed once (with
@@ -114,13 +126,31 @@ A list of class \code{whiten_tune} containing the best model,
   folds (correlation spectrum for PCA-cor, 1 for full dimensions).
   Folds are weighted equally. Ties in mean
   score favor lower standard deviation, then the original grid order.
-  For built-in \code{"accuracy"} and \code{"unsupervised"} scores,
+  For built-in \code{"accuracy"}, \code{"unsupervised"} and
+  \code{"gaussian_loglik"} scores,
   ranking compares means and standard deviations to 12 significant
   digits to ignore roundoff. Custom scores retain full precision.
+  Gaussian results include \code{score_units} and \code{score_space}.
+  A selected Tyler fit includes \code{tyler_iterations} and
+  \code{tyler_converged} for the final fit.
 }
 \description{
 Performs cross-validation across candidate whitening configurations and
 returns the best model fit on full data.
+}
+\details{
+For \code{scoring = "gaussian_loglik"}, each fold estimates a
+  center \eqn{\mu} and covariance \eqn{S} on the training rows. For a held-out
+  row \eqn{x} with \eqn{p} channels the score in nats is
+  \deqn{-\frac{1}{2}\left[p\log(2\pi) + \log\det S +
+  (x-\mu)^\top S^{-1}(x-\mu)\right].}
+  The fold score averages these log densities over its validation rows.
+  Higher scores indicate better predictive density under the Gaussian
+  model. All candidates must describe the same observed variables in the
+  same units. Leave \code{n_comp_grid} and \code{var_threshold_grid}
+  \code{NULL}. A reduced transform would need a model for the discarded
+  directions. All whitening methods give the same density for a fixed
+  center and covariance, so one method suffices to compare estimators.
 }
 \examples{
 set.seed(42)
@@ -136,7 +166,19 @@ head(tuned$ranking)
 # Hold out one entire recording at a time
 sessions <- rep(c("A", "B", "C"), each = 50)
 auto_tune_whitening(X, methods = "ZCA", fold_id = sessions)
+# Compare training covariances using the held-out channels in original units.
+density_fit <- auto_tune_whitening(
+  X, methods = "ZCA", scoring = "gaussian_loglik", fold_id = sessions,
+  cov_estimator_grid = c("empirical", "regularized_tyler"),
+  lambda_grid = list("auto", 0.1, 0.5)
+)
+density_fit$ranking
 
+}
+\references{
+Engemann, D. A. and Gramfort, A. (2015). Automated model selection in
+covariance estimation and spatial whitening of MEG and EEG signals.
+NeuroImage, 108, 328-342. \doi{10.1016/j.neuroimage.2014.12.040}
 }
 \seealso{
 \code{\link{whiten_model}}, \code{\link{report_whitening}}

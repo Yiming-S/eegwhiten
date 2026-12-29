@@ -21,6 +21,7 @@
 #'   the first named matrix's channel order.
 #' @param tol Tolerance for \code{"riemann"} mean convergence.
 #' @param max_iter Maximum iterations for \code{"riemann"} mean.
+#' @inheritParams spd_mean
 #' @param eps Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
 #'   exceed \code{eps} times the largest for spectral transforms.
 #'
@@ -34,7 +35,10 @@
 #'     entries for covariance input).}
 #'   \item{input_type}{Resolved input type (\code{"raw"} or \code{"cov"}).}
 #'   \item{mean_method}{Mean method used.}
-#'   \item{model}{Alignment model object (class \code{"ea_model"}).}
+#'   \item{model}{Alignment model object (class \code{"ea_model"}).
+#'     With positive \code{trim}, \code{model$trimming} stores the fraction,
+#'     kept and dropped indices and distances to the initial mean.
+#'     All input matrices are aligned regardless of trimming.}
 #'
 #' @family alignment
 #' @seealso \code{\link{predict.ea_model}}, \code{\link{inverse_ea}},
@@ -60,7 +64,8 @@ euclidean_alignment <- function(X_list,
                                 center = TRUE,
                                 tol = 1e-6,
                                 max_iter = 50,
-                                eps = 1e-12) {
+                                eps = 1e-12,
+                                trim = 0) {
   input <- match.arg(input)
   mean_method <- match.arg(mean_method)
 
@@ -114,7 +119,8 @@ euclidean_alignment <- function(X_list,
     centers <- vector("list", length(covariances))
   }
 
-  C_ref <- .mean_covs(covariances, mean_method, tol, max_iter, eps)
+  fit <- .fit_cov_reference(covariances, mean_method, tol, max_iter, eps, trim)
+  C_ref <- fit$mean
   W_ref <- .invsqrtm_spd(C_ref, eps = eps)
 
   aligned <- if (input_type == "raw") {
@@ -139,6 +145,7 @@ euclidean_alignment <- function(X_list,
     ),
     class = "ea_model"
   )
+  model$trimming <- fit$trimming
 
   list(
     aligned = aligned,

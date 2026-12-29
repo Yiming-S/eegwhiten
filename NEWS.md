@@ -1,4 +1,18 @@
-# eegwhiten (development version)
+# eegwhiten 1.1.0
+
+* `fit_cov_subspace()` learns a common basis for rank-deficient training
+  covariances. Use `predict()` to project new trials and
+  `lift_cov_subspace()` to return to channel coordinates.
+* `spd_mean()`, `tangent_space()`, `barycenter_whitener()` and
+  `euclidean_alignment()` accept `trim`. A positive fraction excludes
+  distant trials from reference estimation while retaining every output.
+  `whiten_batch(mode = "ea")` exposes the same option as `ea_trim`.
+* `cov_estimator = "regularized_tyler"` applies identity shrinkage at each
+  iteration. Model fitting and `epoch_covariances()` accept a fixed positive
+  intensity. Fitted Tyler models report convergence and iteration counts.
+* `auto_tune_whitening(scoring = "gaussian_loglik")` compares full-dimensional
+  estimates by their held-out Gaussian log density in the original feature
+  space. Tuning excludes unconverged Tyler fits and records failed folds.
 
 * Automatic covariance shrinkage and Tyler estimation now respect changes
   in signal units. Zero-weight rows no longer affect Tyler estimation.

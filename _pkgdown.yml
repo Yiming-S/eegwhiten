@@ -58,9 +58,10 @@ reference:
   - whiten_relative
 
 - title: Riemannian geometry
-  desc: Tangent-space mapping for SPD covariance matrices.
+  desc: Shared subspaces, reference means and tangent-space mapping.
   contents:
   - epoch_covariances
+  - fit_cov_subspace
   - tangent_space
   - untangent_space
   - riemann_distance

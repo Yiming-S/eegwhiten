@@ -282,15 +282,51 @@
   x[idx[k]]
 }
 
-# Robust Tyler covariance estimator
+# Unregularized Tyler iteration, with the original numerical ridge.
+.tyler_shape <- function(Xc, S, w, tol, max_iter, eps) {
+  d <- ncol(Xc)
+  sw <- sum(w)
+  S <- (S + eps * diag(d)) / (1 + eps)
+
+  converged <- FALSE
+  for (iter in seq_len(max_iter)) {
+    Sinv <- tryCatch(
+      chol2inv(chol(S)),
+      error = function(e) chol2inv(chol(S + eps * diag(d)))
+    )
+    q <- rowSums((Xc %*% Sinv) * Xc)
+    q <- pmax(q, eps)
+    Xw <- Xc * sqrt(w / q)
+    S_new <- (d / sw) * crossprod(Xw)
+    S_new <- .symmetrize(S_new + eps * diag(d))
+    tr_new <- sum(diag(S_new))
+    if (!is.finite(tr_new) || tr_new <= eps) {
+      S_new <- diag(1, d)
+    } else {
+      S_new <- S_new * (d / tr_new)
+    }
+    rel <- norm(S_new - S, type = "F") / pmax(norm(S, type = "F"), eps)
+    S <- S_new
+    if (rel < tol) {
+      converged <- TRUE
+      break
+    }
+  }
+  list(shape = S, converged = converged, iterations = iter)
+}
+
+# Shared centering and scale calibration for both Tyler estimators.
 .cov_tyler <- function(X,
                        center = TRUE,
                        sample_weight = NULL,
                        tol = 1e-6,
                        max_iter = 200,
-                       eps = 1e-6) {
+                       eps = 1e-6,
+                       lambda = NULL) {
+  regularized <- !is.null(lambda)
   if (!center) {
-    stop("cov_estimator='tyler' requires center = TRUE.")
+    estimator <- if (regularized) "regularized_tyler" else "tyler"
+    stop(sprintf("cov_estimator='%s' requires center = TRUE.", estimator))
   }
   if (!is.numeric(tol) || length(tol) != 1L || !is.finite(tol) || tol <= 0) {
     stop("tyler_tol must be a positive finite scalar.")
@@ -319,42 +355,30 @@
   mu <- colSums(X * w) / sw
   Xc <- sweep(X, 2, mu, "-")
 
-  # Apply the numerical floors in dimensionless units. A single scale
-  # preserves relative channel amplitudes when converting volts to microvolts.
-  S <- crossprod(Xc * sqrt(w / sw))
-  scale2 <- mean(diag(S))
+  # Use one common scale to preserve relative channel amplitudes.
+  if (regularized) {
+    # A rounding residual in a constant column would otherwise define a
+    # spurious direction once each observation is normalized to length one.
+    mu <- mu + colSums(Xc * w) / sw
+    Xc <- sweep(X, 2, mu, "-")
+    scale2 <- sum(rowSums(Xc ^ 2) * (w / sw)) / d
+  } else {
+    S <- crossprod(Xc * sqrt(w / sw))
+    scale2 <- mean(diag(S))
+  }
   if (!is.finite(scale2) || scale2 <= 0) {
     stop("Tyler estimation requires positive, finite total variance.")
   }
   Xc <- Xc / sqrt(scale2)
-  S <- (S / scale2 + eps * diag(d)) / (1 + eps)
-
-  converged <- FALSE
-  for (iter in seq_len(max_iter)) {
-    Sinv <- tryCatch(
-      chol2inv(chol(S)),
-      error = function(e) chol2inv(chol(S + eps * diag(d)))
-    )
-    q <- rowSums((Xc %*% Sinv) * Xc)
-    q <- pmax(q, eps)
-    Xw <- Xc * sqrt(w / q)
-    S_new <- (d / sw) * crossprod(Xw)
-    S_new <- .symmetrize(S_new + eps * diag(d))
-    tr_new <- sum(diag(S_new))
-    if (!is.finite(tr_new) || tr_new <= eps) {
-      S_new <- diag(1, d)
-    } else {
-      S_new <- S_new * (d / tr_new)
-    }
-    rel <- norm(S_new - S, type = "F") / pmax(norm(S, type = "F"), eps)
-    S <- S_new
-    if (rel < tol) {
-      converged <- TRUE
-      break
-    }
+  if (regularized) {
+    fit <- .regularized_tyler_shape(Xc, w, lambda, tol, max_iter, eps)
+  } else {
+    fit <- .tyler_shape(Xc, S / scale2, w, tol, max_iter, eps)
   }
-  if (!converged) {
-    warning("Tyler covariance estimator did not converge within max_iter.")
+  S <- fit$shape
+  if (!fit$converged) {
+    warning(if (regularized) "Regularized Tyler" else "Tyler",
+            " covariance estimator did not converge within max_iter.", call. = FALSE)
   }
 
   # Tyler's iteration estimates only the SHAPE (normalized to trace = d); it is
@@ -377,6 +401,8 @@
   list(
     cov = S,
     mean = mu,
+    tyler_converged = fit$converged,
+    tyler_iterations = fit$iterations,
     sum_w = sw,
     sum_w2 = sw2,
     sum_x = colSums(X * w),
@@ -389,10 +415,11 @@
 .estimate_covariance <- function(X,
                                  center = TRUE,
                                  sample_weight = NULL,
-                                 cov_estimator = c("empirical", "mcd", "tyler"),
+                                 cov_estimator = c("empirical", "mcd", "tyler", "regularized_tyler"),
                                  tyler_tol = 1e-6,
                                  tyler_max_iter = 200,
-                                 tyler_eps = 1e-6) {
+                                 tyler_eps = 1e-6,
+                                 lambda = NULL) {
   cov_estimator <- match.arg(cov_estimator)
   if (!is.logical(center) || length(center) != 1L || is.na(center)) {
     stop("center must be TRUE or FALSE.")
@@ -403,13 +430,19 @@
   if (cov_estimator == "mcd") {
     return(.cov_mcd(X, center = center, sample_weight = sample_weight))
   }
+  if (cov_estimator == "regularized_tyler" &&
+      (!is.numeric(lambda) || length(lambda) != 1L || !is.finite(lambda) ||
+       lambda <= 0 || lambda > 1)) {
+    stop("cov_estimator='regularized_tyler' requires a numeric lambda in (0, 1].")
+  }
   .cov_tyler(
     X,
     center = center,
     sample_weight = sample_weight,
     tol = tyler_tol,
     max_iter = tyler_max_iter,
-    eps = tyler_eps
+    eps = tyler_eps,
+    lambda = if (cov_estimator == "regularized_tyler") lambda else NULL
   )
 }
 

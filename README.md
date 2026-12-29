@@ -99,11 +99,11 @@ for the original rows and use `result$kept_rows` to subset labels.
 - Shrinkage targets: scaled identity or `diagonal` (preserves channel variances)
 - Dimensionality reduction via `n_comp` or `var_threshold`
 - Weighted fitting with `sample_weight`; non-finite handling via `na_action`
-- Robust covariance estimation: `empirical`, `tyler`, `mcd` (requires `robustbase`)
+- Covariance estimators: `empirical`, `tyler`, `regularized_tyler`, `mcd` (requires `robustbase`)
 - Incremental updates with optional exponential forgetting: `whiten_model_update(..., decay)`
 - Batch modes: independent, shared model, EA alignment, and per-domain `recenter`
 - Cross-session helpers: `recenter()`, and `predict(..., self_center = TRUE)`
-- Riemannian pipeline: `epoch_covariances()`, `tangent_space()`, `untangent_space()`
+- Riemannian pipeline: shared covariance subspaces, trimmed reference means and tangent-space features
 - Relative / generalized-eigenvalue whitening (CSP/xDAWN-style): `whiten_relative()`
 - Spatial filters and forward patterns: `whitening_patterns()`
 - Automatic hyperparameter tuning with an analytic fast path: `auto_tune_whitening()`
@@ -181,6 +181,17 @@ m_tyler <- whiten_model(
 # m_mcd <- whiten_model(X_train, method = "ZCA", cov_estimator = "mcd", lambda = 0)
 ```
 
+For short windows, `regularized_tyler` shrinks the shape estimate toward the
+identity at each iteration. Use centered observations, the identity target
+and a fixed `0 < lambda <= 1`. The same estimator is available per trial in
+`epoch_covariances()`.
+
+```r
+short <- whiten_model(X_train[1:10, ], method = "ZCA",
+                      cov_estimator = "regularized_tyler", lambda = 0.3)
+c(converged = short$tyler_converged, iterations = short$tyler_iterations)
+```
+
 ### Automatic tuning
 
 ```r
@@ -213,6 +224,22 @@ tuning uses nearest-centroid accuracy. The default unsupervised score is
 the previous mean-variance and off-diagonal criterion. When comparing output
 dimensions, inspect `ranking$mean_explained_var` alongside the score. It gives
 the mean fraction of the fitted spectrum retained across training folds.
+
+To compare covariance estimators on unseen sessions, score the Gaussian
+log density of each held-out row in the original units. Higher scores are
+better. Each session has equal weight. Keep all channels and leave both
+dimension grids unset. One whitening method suffices because rotation does
+not change the fitted density.
+
+```r
+density_fit <- auto_tune_whitening(
+  X_train, methods = "ZCA", scoring = "gaussian_loglik", fold_id = session,
+  cov_estimator_grid = c("empirical", "regularized_tyler"),
+  lambda_grid = c(0.1, 0.3, 0.6)
+)
+density_fit$ranking
+Z_test <- predict(density_fit, X_test)
+```
 
 ### Batch whitening
 
@@ -278,6 +305,27 @@ covs <- epoch_covariances(X_tensor, lambda = 0.05)
 V <- tangent_space(covs, mean_method = "riemann")  # [40 x p(p+1)/2]
 covs_rec <- untangent_space(V)                     # inverse map
 ```
+
+### Average referencing and distant trials
+
+Subtracting the across-channel mean leaves a shared null direction. Fit an
+orthonormal basis on the training covariances before computing a reference.
+In this example, eight channels give seven directions and 28 features.
+
+```r
+avg <- sweep(X_tensor, c(1, 3), apply(X_tensor, c(1, 3), mean), "-")
+C <- epoch_covariances(avg)
+space <- fit_cov_subspace(C[1:30])
+train <- tangent_space(predict(space, C[1:30]), trim = 0.1)
+attr(train, "trimming")$dropped
+test <- tangent_space(predict(space, C[31:40]), ref = attr(train, "reference"))
+restored <- lift_cov_subspace(space, untangent_space(test))
+```
+
+Here `trim = 0.1` excludes the three most distant training trials from
+the second estimate of the reference. All 30 training rows and all 10
+test rows remain available. Fit the basis and reference again inside each
+training fold when cross-validating a downstream classifier.
 
 ### Relative / generalized-eigenvalue whitening
 

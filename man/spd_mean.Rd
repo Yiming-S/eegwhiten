@@ -9,7 +9,9 @@ spd_mean(
   metric = c("riemann", "logeuclid", "euclid"),
   tol = 1e-06,
   max_iter = 50,
-  eps = 1e-12
+  eps = 1e-12,
+  trim = 0,
+  return_info = FALSE
 )
 }
 \arguments{
@@ -25,11 +27,19 @@ spd_mean(
 
 \item{eps}{Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
 exceed \code{eps} times the largest for spectral transforms.}
+
+\item{trim}{Fraction in \code{[0, 1)} excluded from reference estimation.
+The default of zero uses all matrices.}
+
+\item{return_info}{If \code{TRUE}, return the mean and trimming diagnostics.}
 }
 \value{
 A \code{[p x p]} SPD matrix. Named inputs are matched to the first
   named covariance. The Riemannian solver shortens steps when the tangent
   residual stalls and warns if the requested tolerance is not reached.
+  With \code{return_info = TRUE}, the result is a list containing
+  \code{mean}, \code{trim}, the original integer indices \code{kept} and
+  \code{dropped}, and \code{distances} from the initial mean in input order.
 }
 \description{
 Computes the average of several symmetric positive-definite covariance
@@ -37,12 +47,31 @@ matrices under one of three geometries: the affine-invariant Riemannian
 (geometric / Karcher) mean, the log-Euclidean mean, or the arithmetic
 (Euclidean) mean.
 }
+\details{
+First compute the mean of all training covariances. Rank them by
+  distance to this mean using the same metric. Exclude the farthest
+  \code{floor(trim * n)} matrices and recompute the mean once. At the
+  cutoff, relative ties within \code{1e-11} favor earlier input positions.
+  With just two matrices the mean is their midpoint, so they always tie.
+  Choose the fraction using training data only. A distant observation may
+  be a valid member of a minority class.
+}
 \examples{
 set.seed(1)
 covs <- lapply(1:5, function(i) cov(matrix(rnorm(200 * 4), 200, 4)))
 M <- spd_mean(covs, metric = "riemann")
 dim(M)
+training <- c(covs, list(100 * diag(4)))
+robust <- spd_mean(training, trim = 0.2, return_info = TRUE)
+robust$dropped
+tangent_space(covs[1:2], ref = robust$mean)
 
+}
+\references{
+Uehara, T., Sartori, M., Tanaka, T., and Fiori, S. (2017).
+  Robust averaging of covariances for EEG recordings classification in
+  motor imagery brain-computer interfaces. Neural Computation, 29, 1631-1666.
+  \doi{10.1162/NECO_a_00963}
 }
 \seealso{
 \code{\link{riemann_distance}}, \code{\link{barycenter_whitener}},
@@ -50,6 +79,7 @@ dim(M)
 
 Other riemannian: 
 \code{\link{epoch_covariances}()},
+\code{\link{fit_cov_subspace}()},
 \code{\link{riemann_distance}()},
 \code{\link{tangent_space}()},
 \code{\link{untangent_space}()}

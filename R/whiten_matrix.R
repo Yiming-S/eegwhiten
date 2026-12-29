@@ -48,11 +48,11 @@
 #'   \code{"error"} or \code{"omit"}.
 #' @param sample_weight Optional non-negative sample weights with
 #'   length \code{nrow(X)}.
-#' @param cov_estimator Covariance estimator; one of \code{"empirical"},
-#'   \code{"mcd"}, or \code{"tyler"}.
-#' @param tyler_tol Convergence tolerance for \code{cov_estimator = "tyler"}.
-#' @param tyler_max_iter Maximum iterations for Tyler covariance estimation.
-#' @param tyler_eps Numerical stabilization floor for Tyler estimation.
+#' @param cov_estimator One of \code{"empirical"}, \code{"mcd"},
+#'   \code{"tyler"} or \code{"regularized_tyler"}. The last option requires
+#'   \code{center = TRUE}, a numeric \code{lambda} in (0, 1] and the identity
+#'   target. See \code{\link{whiten_model}} for the iteration and scale.
+#' @inheritParams whiten_model
 #' @param eig_method Eigen solver backend; one of \code{"auto"},
 #'   \code{"base"}, or \code{"rspectra"}.
 #' @param fast Logical; if \code{TRUE}, allow faster approximate settings
@@ -92,7 +92,7 @@ whiten_matrix <- function(X, center = TRUE,
                           lambda = "auto",
                           lambda_method = c("oas", "lw"),
                           sample_weight = NULL,
-                          cov_estimator = c("empirical", "mcd", "tyler"),
+                          cov_estimator = c("empirical", "mcd", "tyler", "regularized_tyler"),
                           tyler_tol = 1e-6,
                           tyler_max_iter = 200,
                           tyler_eps = 1e-6,
@@ -176,11 +176,11 @@ whiten_matrix <- function(X, center = TRUE,
 #'   For a single matrix, provide one numeric vector.
 #'   For multiple matrices in \code{mode = "independent"}, provide a list
 #'   with one vector per matrix.
-#' @param cov_estimator Covariance estimator; one of \code{"empirical"},
-#'   \code{"mcd"}, or \code{"tyler"}.
-#' @param tyler_tol Convergence tolerance for \code{cov_estimator = "tyler"}.
-#' @param tyler_max_iter Maximum iterations for Tyler covariance estimation.
-#' @param tyler_eps Numerical stabilization floor for Tyler estimation.
+#' @param cov_estimator For independent or shared models, one of
+#'   \code{"empirical"}, \code{"mcd"}, \code{"tyler"} or
+#'   \code{"regularized_tyler"}. The last option requires \code{center = TRUE},
+#'   a numeric \code{lambda} in (0, 1] and the identity target.
+#' @inheritParams whiten_model
 #' @param eig_method Eigen solver backend; one of \code{"auto"},
 #'   \code{"base"}, or \code{"rspectra"}.
 #' @param fast Logical; if \code{TRUE}, allow faster approximate settings
@@ -203,6 +203,8 @@ whiten_matrix <- function(X, center = TRUE,
 #'   \code{"auto"}, \code{"raw"}, or \code{"cov"}.
 #' @param ea_tol Tolerance for Riemannian mean convergence in \code{"ea"} mode.
 #' @param ea_max_iter Maximum iterations for Riemannian mean in \code{"ea"} mode.
+#' @param ea_trim Fraction excluded from the reference mean in \code{"ea"}
+#'   mode. All matrices are transformed. See \code{\link{spd_mean}}.
 #' @param parallel Logical; if \code{TRUE}, use multicore processing for
 #'   per-matrix operations on Unix-like systems.
 #' @param n_cores Integer; number of worker processes when
@@ -232,7 +234,7 @@ whiten_batch <- function(X_list, center = TRUE,
                          lambda = "auto",
                          lambda_method = c("oas", "lw"),
                          sample_weight = NULL,
-                         cov_estimator = c("empirical", "mcd", "tyler"),
+                         cov_estimator = c("empirical", "mcd", "tyler", "regularized_tyler"),
                          tyler_tol = 1e-6,
                          tyler_max_iter = 200,
                          tyler_eps = 1e-6,
@@ -248,7 +250,8 @@ whiten_batch <- function(X_list, center = TRUE,
                          parallel = FALSE,
                          n_cores = 1L,
                          shrink_target = c("identity", "diagonal"),
-                         na_action = c("error", "omit")) {
+                         na_action = c("error", "omit"),
+                         ea_trim = 0) {
   if (length(method) > 1L) method <- method[[1L]]
   method <- .normalize_whiten_method(method)
   lambda_method <- match.arg(lambda_method)
@@ -259,6 +262,8 @@ whiten_batch <- function(X_list, center = TRUE,
   mode <- match.arg(mode)
   ea_mean <- match.arg(ea_mean)
   ea_input <- match.arg(ea_input)
+  .check_trim(ea_trim)
+  if (ea_trim > 0 && mode != "ea") stop("ea_trim requires mode = 'ea'.")
   if (!is.list(X_list)) stop("X_list must be a list of matrices.")
   if (length(X_list) == 0L) stop("X_list must not be empty.")
   if (!is.logical(shared_model) || length(shared_model) != 1L || is.na(shared_model)) {
@@ -314,6 +319,9 @@ whiten_batch <- function(X_list, center = TRUE,
     warning("'shared_model' parameter is deprecated; use mode = 'shared_model' instead.", call. = FALSE)
     mode <- "shared_model"
   }
+  if (cov_estimator == "regularized_tyler" && mode %in% c("ea", "recenter")) {
+    stop("Regularized Tyler requires mode='independent' or mode='shared_model'.")
+  }
   if (mode == "independent" && length(X_list) > 1L) {
     warning("Independent per-matrix whitening may remove between-session covariance structure. Consider mode = 'ea' or mode = 'shared_model'.")
   }
@@ -355,7 +363,8 @@ whiten_batch <- function(X_list, center = TRUE,
       mean_method = ea_mean,
       center = center,
       tol = ea_tol,
-      max_iter = ea_max_iter
+      max_iter = ea_max_iter,
+      trim = ea_trim
     )
     
     out <- apply_list(seq_along(ea$aligned), function(i) {

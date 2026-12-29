@@ -50,6 +50,7 @@ tensor computing. International Journal of Computer Vision.
 
 Other riemannian: 
 \code{\link{epoch_covariances}()},
+\code{\link{fit_cov_subspace}()},
 \code{\link{spd_mean}()},
 \code{\link{tangent_space}()},
 \code{\link{untangent_space}()}

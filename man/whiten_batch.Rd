@@ -13,7 +13,7 @@ whiten_batch(
   lambda = "auto",
   lambda_method = c("oas", "lw"),
   sample_weight = NULL,
-  cov_estimator = c("empirical", "mcd", "tyler"),
+  cov_estimator = c("empirical", "mcd", "tyler", "regularized_tyler"),
   tyler_tol = 1e-06,
   tyler_max_iter = 200,
   tyler_eps = 1e-06,
@@ -29,7 +29,8 @@ whiten_batch(
   parallel = FALSE,
   n_cores = 1L,
   shrink_target = c("identity", "diagonal"),
-  na_action = c("error", "omit")
+  na_action = c("error", "omit"),
+  ea_trim = 0
 )
 }
 \arguments{
@@ -58,14 +59,17 @@ For a single matrix, provide one numeric vector.
 For multiple matrices in \code{mode = "independent"}, provide a list
 with one vector per matrix.}
 
-\item{cov_estimator}{Covariance estimator; one of \code{"empirical"},
-\code{"mcd"}, or \code{"tyler"}.}
+\item{cov_estimator}{For independent or shared models, one of
+\code{"empirical"}, \code{"mcd"}, \code{"tyler"} or
+\code{"regularized_tyler"}. The last option requires \code{center = TRUE},
+a numeric \code{lambda} in (0, 1] and the identity target.}
 
-\item{tyler_tol}{Convergence tolerance for \code{cov_estimator = "tyler"}.}
+\item{tyler_tol}{Relative Frobenius tolerance for the Tyler iterations.}
 
-\item{tyler_max_iter}{Maximum iterations for Tyler covariance estimation.}
+\item{tyler_max_iter}{Maximum number of Tyler iterations.}
 
-\item{tyler_eps}{Numerical stabilization floor for Tyler estimation.}
+\item{tyler_eps}{Numerical floor for squared Mahalanobis distances in
+the Tyler iterations. Regularized Tyler uses unit-length directions.}
 
 \item{eig_method}{Eigen solver backend; one of \code{"auto"},
 \code{"base"}, or \code{"rspectra"}.}
@@ -111,6 +115,9 @@ or \code{"diagonal"}. See \code{\link{whiten_model}}.}
 \code{"omit"} (drop offending rows). Applied for the
 \code{"independent"}, \code{"shared_model"}, and \code{"recenter"} modes;
 for \code{mode = "ea"} pre-clean the inputs instead.}
+
+\item{ea_trim}{Fraction excluded from the reference mean in \code{"ea"}
+mode. All matrices are transformed. See \code{\link{spd_mean}}.}
 }
 \value{
 A list of results as returned by \code{whiten_matrix()}.
