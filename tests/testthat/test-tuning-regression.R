@@ -86,6 +86,19 @@ test_that("the top ranked model wins a mean accuracy tie", {
   expect_equal(out$best_model$lambda, 0.5)
 })
 
+test_that("roundoff in mean fold accuracy does not override the tie breaker", {
+  set.seed(15)
+  X <- matrix(rnorm(160), 40, 4)
+  for (fast in c(TRUE, FALSE)) {
+    out <- auto_tune_whitening(X, rep(1:2, 20), methods = "ZCA",
+                               lambda_grid = list(0.5, 0), cv_folds = 4, seed = 1,
+                               fast_tune = fast)
+    expect_equal(out$ranking$mean_score, c(0.45, 0.45), tolerance = 1e-14)
+    expect_lt(out$ranking$sd_score[1], out$ranking$sd_score[2])
+    expect_equal(out$best_model$lambda, 0)
+  }
+})
+
 test_that("covariance scoring penalizes cancelling variance errors and supports legacy", {
   Z <- cbind(c(-1, 1, 0, 0) * sqrt(0.15), c(0, 0, -1, 1) * sqrt(2.85))
   expect_equal(eegwhiten:::.default_whitening_score(Z), -0.9)

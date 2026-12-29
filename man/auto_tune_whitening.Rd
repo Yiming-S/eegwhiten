@@ -114,9 +114,9 @@ A list of class \code{whiten_tune} containing the best model,
   folds (correlation spectrum for PCA-cor, 1 for full dimensions).
   Folds are weighted equally. Ties in mean
   score favor lower standard deviation, then the original grid order.
-  For the built-in \code{"unsupervised"} score, ranking compares means
-  and standard deviations to 12 significant digits to ignore roundoff
-  between equivalent rotations.
+  For built-in \code{"accuracy"} and \code{"unsupervised"} scores,
+  ranking compares means and standard deviations to 12 significant
+  digits to ignore roundoff. Custom scores retain full precision.
 }
 \description{
 Performs cross-validation across candidate whitening configurations and

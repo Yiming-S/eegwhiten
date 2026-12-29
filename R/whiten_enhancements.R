@@ -328,9 +328,9 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
 #'   folds (correlation spectrum for PCA-cor, 1 for full dimensions).
 #'   Folds are weighted equally. Ties in mean
 #'   score favor lower standard deviation, then the original grid order.
-#'   For the built-in \code{"unsupervised"} score, ranking compares means
-#'   and standard deviations to 12 significant digits to ignore roundoff
-#'   between equivalent rotations.
+#'   For built-in \code{"accuracy"} and \code{"unsupervised"} scores,
+#'   ranking compares means and standard deviations to 12 significant
+#'   digits to ignore roundoff. Custom scores retain full precision.
 #'
 #' @seealso \code{\link{whiten_model}}, \code{\link{report_whitening}}
 #'
@@ -640,7 +640,7 @@ auto_tune_whitening <- function(X,
   }
   means <- ranking$mean_score[eligible]
   deviations <- ranking$sd_score[eligible]
-  if (scoring == "unsupervised" && is.null(score_fn)) {
+  if (scoring %in% c("unsupervised", "accuracy") && is.null(score_fn)) {
     means <- signif(means, 12L)
     deviations <- signif(deviations, 12L)
   }

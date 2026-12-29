@@ -23,14 +23,20 @@ jobs:
           use-public-rspm: true
 
       - name: Install dependencies
-        run: |
-          Rscript -e 'install.packages(c("testthat", "RSpectra", "robustbase"), repos = "https://cloud.r-project.org")'
+        uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::testthat, any::RSpectra, any::robustbase
+          needs: check
 
       - name: Install package
         run: R CMD INSTALL .
 
       - name: Run tests
-        run: Rscript -e 'library(eegwhiten); testthat::test_dir("tests/testthat")'
+        shell: Rscript {0}
+        run: |
+          library(eegwhiten)
+          stopifnot(requireNamespace("RSpectra"), requireNamespace("robustbase"))
+          testthat::test_dir("tests/testthat")
 
       - name: Run performance benchmarks
         run: |
