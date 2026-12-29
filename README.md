@@ -434,7 +434,16 @@ report_whitening(tuned, data = X_train, file = "whitening-tuned-report.md")
 The installed examples provide a `recipes` step and an `mlr3pipelines`
 operator. Source the relevant script in each session after installing its
 framework. Both learn the transform on training rows, replace the selected
-predictors and preserve outcomes and other columns.
+predictors and preserve outcomes and other columns. Both examples use
+the same simulated trials.
+
+```r
+set.seed(117)
+trials <- data.frame(y = factor(rep(0:1, 50)), C3 = rnorm(100),
+                     Cz = rnorm(100), C4 = rnorm(100))
+train_data <- trials[1:80, ]
+test_data <- trials[81:100, ]
+```
 
 ```r
 source(system.file("examples", "recipes_whiten.R", package = "eegwhiten"))
@@ -446,6 +455,8 @@ scores <- recipes::bake(fitted, new_data = test_data)
 
 ```r
 source(system.file("examples", "mlr3_whiten.R", package = "eegwhiten"))
+train_task <- mlr3::TaskClassif$new("train", backend = train_data, target = "y")
+test_task <- mlr3::TaskClassif$new("test", backend = test_data, target = "y")
 op <- PipeOpEEGWhiten$new(columns = c("C3", "Cz", "C4"))
 whitened_train <- op$train(list(train_task))[[1]]
 whitened_test <- op$predict(list(test_task))[[1]]
@@ -459,9 +470,9 @@ Run testthat tests:
 testthat::test_local()
 ```
 
-Generate test report markdown:
+Generate the test report from the repository root in a terminal.
 
-```r
+```sh
 Rscript tools/generate-test-report.R --output tests/test-report.md
 ```
 
