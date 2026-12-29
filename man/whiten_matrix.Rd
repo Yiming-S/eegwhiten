@@ -75,6 +75,7 @@ or \code{"diagonal"}. See \code{\link{whiten_model}}.}
 \value{
 A list with components:
   \item{Z}{Whitened data matrix.}
+  \item{kept_rows}{Indices in the original input corresponding to rows of Z.}
   \item{W}{Whitening matrix.}
   \item{center}{Centering vector used.}
   \item{method}{Method name.}

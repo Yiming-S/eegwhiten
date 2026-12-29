@@ -23,7 +23,8 @@
 #'   to the identity.
 #' @param n_comp Optional integer; number of leading components (largest
 #'   variance ratios) to keep. If \code{NULL}, all \code{p} are returned.
-#' @param eps Numeric stability floor for eigenvalues.
+#' @param eps Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
+#'   exceed \code{eps} times the largest for spectral transforms.
 #'
 #' @return A list with:
 #'   \item{W}{Filter matrix \code{[n_comp x p]}; apply as \code{Z = X \%*\% t(W)}.}
@@ -50,12 +51,10 @@
 #'
 #' @export
 whiten_relative <- function(Sigma, reference, n_comp = NULL, eps = 1e-10) {
-  .check_symmetric_pd(Sigma, require_pd = TRUE, return_eigen = FALSE)
-  .check_symmetric_pd(reference, require_pd = TRUE, return_eigen = FALSE)
+  pair <- .prepare_covs(list(Sigma, reference))
+  Sigma <- pair[[1L]]
+  reference <- pair[[2L]]
   p <- ncol(Sigma)
-  if (nrow(reference) != p || ncol(reference) != p) {
-    stop("Sigma and reference must have the same dimensions.")
-  }
   if (!is.null(n_comp)) {
     if (!is.numeric(n_comp) || length(n_comp) != 1L || !is.finite(n_comp) ||
         n_comp != as.integer(n_comp) || n_comp < 1L || n_comp > p) {
@@ -63,11 +62,8 @@ whiten_relative <- function(Sigma, reference, n_comp = NULL, eps = 1e-10) {
     }
     n_comp <- as.integer(n_comp)
   }
-  if (!is.numeric(eps) || length(eps) != 1L || !is.finite(eps) || eps <= 0) {
-    stop("eps must be a positive finite scalar.")
-  }
-
-  R <- .invsqrtm_spd(.symmetrize(reference), eps = eps)
+  ref_ed <- .spd_eigen(reference, eps)
+  R <- .spectral_matrix(ref_ed, function(x) 1 / sqrt(x), dimnames(reference))
   M <- .symmetrize(R %*% .symmetrize(Sigma) %*% R)
   ed <- eigen(M, symmetric = TRUE)
   V <- ed$vectors
@@ -84,7 +80,7 @@ whiten_relative <- function(Sigma, reference, n_comp = NULL, eps = 1e-10) {
   W <- .set_matrix_attr(W, row_names = comp_names, col_names = ch_names, method = "relative")
 
   # Forward patterns are columns of the (pseudo)inverse of the filter map.
-  ref_half <- .sqrtm_spd(.symmetrize(reference), eps = eps)
+  ref_half <- .spectral_matrix(ref_ed, sqrt, dimnames(reference))
   patterns <- ref_half %*% Vk
   if (!is.null(ch_names)) rownames(patterns) <- ch_names
   colnames(patterns) <- comp_names
@@ -120,7 +116,8 @@ print.relative_whiten <- function(x, ...) {
 #' Apply a relative-whitening model to new data
 #'
 #' @param object A \code{relative_whiten} object.
-#' @param newdata Numeric matrix with the same number of channels.
+#' @param newdata Numeric matrix with the same channels. Named columns are
+#'   matched to the fitted channel order when both sides have names.
 #' @param ... Unused.
 #' @return Filtered data matrix \code{newdata \%*\% t(W)}.
 #' @export
@@ -133,5 +130,5 @@ predict.relative_whiten <- function(object, newdata, ...) {
   if (ncol(newdata) != ncol(object$W)) {
     stop(sprintf("Mismatch: model expects %d channels, but newdata has %d.", ncol(object$W), ncol(newdata)))
   }
-  newdata %*% t(object$W)
+  .align_channels(newdata, colnames(object$W)) %*% t(object$W)
 }

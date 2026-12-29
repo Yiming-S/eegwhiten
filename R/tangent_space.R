@@ -12,7 +12,8 @@
     }
     # Force a matrix so a [n, 1, 1] array (p = 1) does not collapse to a vector.
     return(lapply(seq_len(dims[1]),
-                  function(i) matrix(covs[i, , ], nrow = dims[2], ncol = dims[3])))
+                  function(i) matrix(covs[i, , ], nrow = dims[2], ncol = dims[3],
+                                     dimnames = dimnames(covs)[2:3])))
   }
   if (is.matrix(covs)) {
     return(list(covs))
@@ -23,20 +24,33 @@
   stop("covs must be a list of matrices or a 3D array [n, p, p].")
 }
 
-.check_cov_list <- function(cov_list) {
-  if (length(cov_list) == 0L) stop("No covariance matrices provided.")
+# Use an explicit reference's channel order, or the first named covariance.
+.prepare_covs <- function(covs, expected = NULL) {
+  cov_list <- .as_cov_list(covs)
+  if (!length(cov_list)) stop("No covariance matrices provided.")
   p <- ncol(cov_list[[1]])
-  for (C in cov_list) {
+  for (i in seq_along(cov_list)) {
+    C <- cov_list[[i]]
     if (!is.matrix(C) || !is.numeric(C) || any(!is.finite(C))) {
       stop("Each covariance must be a finite numeric matrix.")
     }
-    if (nrow(C) != ncol(C)) stop("Each covariance must be square.")
+    if (!ncol(C) || nrow(C) != ncol(C)) stop("Each covariance must be nonempty and square.")
     if (ncol(C) != p) stop("All covariances must share the same dimension.")
-    if (!isTRUE(all.equal(C, t(C), tolerance = 1e-8))) {
+    C <- .align_cov_channels(C, expected)
+    if (is.null(expected)) expected <- colnames(C)
+    if (max(abs(C - t(C))) > 1e-8 * max(abs(C))) {
       stop("Each covariance must be symmetric.")
     }
+    C <- .symmetrize(C)
+    .check_symmetric_pd(C, require_pd = TRUE, return_eigen = FALSE)
+    cov_list[[i]] <- C
   }
-  p
+  if (!is.null(expected)) {
+    for (i in seq_along(cov_list)) {
+      if (is.null(colnames(cov_list[[i]]))) dimnames(cov_list[[i]]) <- list(expected, expected)
+    }
+  }
+  cov_list
 }
 
 #' Per-epoch channel covariance matrices from an EEG tensor
@@ -60,9 +74,9 @@
 #' @param shrinkage Deprecated; use \code{lambda}.
 #'
 #' @return A list of \code{[n_channels x n_channels]} covariance matrices,
-#'   one per trial. They are positive-definite (suitable as
-#'   \code{\link{tangent_space}} input) only when \code{n_time > n_channels} or
-#'   \code{lambda > 0}.
+#'   one per trial. They are suitable as
+#'   \code{\link{tangent_space}} input when positive-definite. A flat epoch
+#'   still has zero covariance after shrinkage.
 #'
 #' @family riemannian
 #' @seealso \code{\link{tangent_space}}, \code{\link{recenter}}
@@ -95,21 +109,24 @@ epoch_covariances <- function(X_tensor, lambda = 0, center = TRUE, shrinkage = N
   n_trials <- dims[1]
   n_channels <- dims[2]
   n_time <- dims[3]
+  if (!n_trials || !n_channels) stop("At least one trial and one channel are required.")
+  channels <- dimnames(X_tensor)[[2]]
   if (n_time < 2L) stop("Each trial must have at least 2 time samples.")
-  if (!lambda_auto && lambda == 0 && n_time <= n_channels) {
+  if (!lambda_auto && lambda == 0 && n_time - as.integer(center) < n_channels) {
     warning("n_time <= n_channels with lambda = 0: per-epoch covariances are rank-deficient (not positive-definite). Set lambda > 0 (or \"auto\") for a stable tangent-space mapping.")
   }
 
   lapply(seq_len(n_trials), function(i) {
     # Trial slice is [n_channels x n_time].
     Xi <- matrix(X_tensor[i, , ], nrow = n_channels, ncol = n_time)
+    if (!is.null(channels)) rownames(Xi) <- channels
     if (center) Xi <- Xi - rowMeans(Xi)
     C <- .symmetrize(tcrossprod(Xi) / (n_time - 1L))
     # "auto" picks a per-epoch Ledoit-Wolf intensity from the time samples
     # (observations) of this epoch (channels as features).
     lam <- if (lambda_auto) .lambda_lw(t(Xi)) else lambda
     if (lam > 0) C <- .shrink_cov(C, lam, target = "identity")
-    C
+    .align_cov_channels(C)
   })
 }
 
@@ -136,11 +153,12 @@ epoch_covariances <- function(X_tensor, lambda = 0, center = TRUE, shrinkage = N
 #'   \code{"euclid"}.
 #' @param tol Tolerance for \code{"riemann"} mean convergence.
 #' @param max_iter Maximum iterations for \code{"riemann"} mean.
-#' @param eps Numeric stability floor for eigenvalues.
+#' @param eps Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
+#'   exceed \code{eps} times the largest for spectral transforms.
 #'
 #' @return A numeric matrix \code{[n x p(p+1)/2]} of tangent-space features.
 #'   The reference and metadata are attached as attributes \code{"reference"},
-#'   \code{"p"}, and \code{"mean_method"}.
+#'   \code{"p"}, \code{"eps"}, and \code{"mean_method"}.
 #'
 #' @references
 #' Barachant, A., Bonnet, S., Congedo, M., and Jutten, C. (2012). Multiclass
@@ -165,25 +183,17 @@ tangent_space <- function(covs,
                           max_iter = 50,
                           eps = 1e-12) {
   mean_method <- match.arg(mean_method)
-  cov_list <- .as_cov_list(covs)
-  p <- .check_cov_list(cov_list)
-
+  .check_mean_controls(tol, max_iter, eps)
   if (is.null(ref)) {
-    ref <- switch(
-      mean_method,
-      euclid = Reduce("+", cov_list) / length(cov_list),
-      logeuclid = .expm_sym(Reduce("+", lapply(cov_list, .logm_spd)) / length(cov_list)),
-      riemann = .riemann_mean_spd(cov_list, tol = tol, max_iter = max_iter, eps = eps)
-    )
-    ref <- .symmetrize(ref)
+    cov_list <- .prepare_covs(covs)
+    ref <- .mean_covs(cov_list, mean_method, tol, max_iter, eps)
   } else {
-    if (!is.matrix(ref) || !is.numeric(ref) || nrow(ref) != p || ncol(ref) != p) {
-      stop(sprintf("ref must be a %d x %d numeric matrix.", p, p))
-    }
-    .check_symmetric_pd(ref, require_pd = TRUE, return_eigen = FALSE)
-    ref <- .symmetrize(ref)
+    ref <- .prepare_covs(list(ref))[[1L]]
+    cov_list <- .prepare_covs(covs, colnames(ref))
+    if (ncol(ref) != ncol(cov_list[[1]])) stop("ref and covariances must have the same dimensions.")
+    if (is.null(colnames(ref))) dimnames(ref) <- dimnames(cov_list[[1]])
   }
-
+  p <- ncol(ref)
   ref_inv_half <- .invsqrtm_spd(ref, eps = eps)
 
   len_out <- p * (p + 1) / 2
@@ -195,6 +205,7 @@ tangent_space <- function(covs,
   V <- if (len_out == 1L) matrix(mapped, ncol = 1L) else t(mapped)
 
   attr(V, "reference") <- ref
+  attr(V, "eps") <- eps
   attr(V, "p") <- p
   attr(V, "mean_method") <- mean_method
   V
@@ -210,6 +221,8 @@ tangent_space <- function(covs,
 #'   in \code{attr(V, "reference")} (as returned by \code{tangent_space}) is
 #'   used.
 #' @param ref Optional reference SPD matrix \code{[p x p]}.
+#' @param eps Relative tolerance for the reference spectrum. By default,
+#'   reuse the tolerance of \code{V}, falling back to \code{1e-12}.
 #'
 #' @return A list of \code{[p x p]} SPD matrices.
 #'
@@ -225,7 +238,9 @@ tangent_space <- function(covs,
 #' max(abs(covs_rec[[1]] - covs[[1]]))
 #'
 #' @export
-untangent_space <- function(V, ref = NULL) {
+untangent_space <- function(V, ref = NULL, eps = NULL) {
+  if (is.null(eps)) eps <- attr(V, "eps")
+  if (is.null(eps)) eps <- 1e-12
   if (is.null(ref)) {
     ref <- attr(V, "reference")
     if (is.null(ref)) {
@@ -235,6 +250,7 @@ untangent_space <- function(V, ref = NULL) {
   if (!is.matrix(ref) || !is.numeric(ref) || nrow(ref) != ncol(ref)) {
     stop("ref must be a square numeric matrix.")
   }
+  ref <- .prepare_covs(list(ref))[[1L]]
   p <- ncol(ref)
   expected_len <- p * (p + 1) / 2
 
@@ -248,7 +264,8 @@ untangent_space <- function(V, ref = NULL) {
     stop(sprintf("V must have %d columns for a %d x %d reference.", expected_len, p, p))
   }
 
-  ref_half <- .sqrtm_spd(.symmetrize(ref))
+  if (any(!is.finite(V))) stop("V must contain only finite values.")
+  ref_half <- .sqrtm_spd(ref, eps = eps)
 
   lapply(seq_len(nrow(V)), function(i) {
     L <- .spd_tangent_unvec(V[i, ], p)

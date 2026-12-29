@@ -25,9 +25,9 @@ before computing the covariance.}
 }
 \value{
 A list of \code{[n_channels x n_channels]} covariance matrices,
-  one per trial. They are positive-definite (suitable as
-  \code{\link{tangent_space}} input) only when \code{n_time > n_channels} or
-  \code{lambda > 0}.
+  one per trial. They are suitable as
+  \code{\link{tangent_space}} input when positive-definite. A flat epoch
+  still has zero covariance after shrinkage.
 }
 \description{
 Computes one channel-by-channel covariance matrix per trial/epoch from a

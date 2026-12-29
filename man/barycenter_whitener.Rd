@@ -21,7 +21,8 @@ barycenter_whitener(
 
 \item{tol, max_iter}{Convergence controls for the Riemannian mean.}
 
-\item{eps}{Numeric stability floor for eigenvalues.}
+\item{eps}{Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
+exceed \code{eps} times the largest for spectral transforms.}
 }
 \value{
 An \code{ea_model} object (see \code{\link{euclidean_alignment}})

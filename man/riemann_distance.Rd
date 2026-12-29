@@ -17,7 +17,8 @@ riemann_distance(
 \item{metric}{One of \code{"riemann"} (affine-invariant Riemannian / AIRM),
 \code{"logeuclid"} (log-Euclidean), or \code{"euclid"} (Frobenius).}
 
-\item{eps}{Numeric stability floor for eigenvalues.}
+\item{eps}{Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
+exceed \code{eps} times the largest for spectral transforms.}
 }
 \value{
 A non-negative scalar distance.

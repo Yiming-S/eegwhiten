@@ -26,13 +26,16 @@ covariance \code{[n_channels x n_channels]}.}
 \code{"riemann"}, \code{"logeuclid"}, or \code{"euclid"}.}
 
 \item{center}{Logical; whether to center each raw matrix before covariance
-computation when \code{input = "raw"}.}
+computation when \code{input = "raw"}. With \code{FALSE}, use the raw
+cross-product divided by \code{n - 1}. Named matrices are aligned to
+the first named matrix's channel order.}
 
 \item{tol}{Tolerance for \code{"riemann"} mean convergence.}
 
 \item{max_iter}{Maximum iterations for \code{"riemann"} mean.}
 
-\item{eps}{Numeric stability floor for eigenvalues.}
+\item{eps}{Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
+exceed \code{eps} times the largest for spectral transforms.}
 }
 \value{
 A list with:

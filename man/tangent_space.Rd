@@ -28,12 +28,13 @@ of \code{"riemann"} (affine-invariant), \code{"logeuclid"}, or
 
 \item{max_iter}{Maximum iterations for \code{"riemann"} mean.}
 
-\item{eps}{Numeric stability floor for eigenvalues.}
+\item{eps}{Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
+exceed \code{eps} times the largest for spectral transforms.}
 }
 \value{
 A numeric matrix \code{[n x p(p+1)/2]} of tangent-space features.
   The reference and metadata are attached as attributes \code{"reference"},
-  \code{"p"}, and \code{"mean_method"}.
+  \code{"p"}, \code{"eps"}, and \code{"mean_method"}.
 }
 \description{
 Projects a set of symmetric positive-definite (SPD) covariance matrices to

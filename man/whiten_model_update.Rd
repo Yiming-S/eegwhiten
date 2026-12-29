@@ -4,13 +4,20 @@
 \alias{whiten_model_update}
 \title{Incrementally Update a Whitening Model}
 \usage{
-whiten_model_update(model, X_new, sample_weight = NULL, decay = 1)
+whiten_model_update(
+  model,
+  X_new,
+  sample_weight = NULL,
+  decay = 1,
+  keep_n_comp = FALSE
+)
 }
 \arguments{
 \item{model}{A \code{whiten_model} object.}
 
 \item{X_new}{Numeric matrix of new samples with
-\code{ncol(X_new) = model$dim_in}.}
+\code{ncol(X_new) = model$dim_in}. Named channels are matched to
+the training order when the model stores channel names.}
 
 \item{sample_weight}{Optional non-negative sample weights for
 \code{X_new}.}
@@ -20,15 +27,31 @@ moments before adding the new batch. \code{decay = 1} (default) gives the
 standard cumulative update that weights all observations equally;
 \code{decay < 1} exponentially down-weights past data, which lets the model
 track non-stationary drift in streaming / online settings.}
+
+\item{keep_n_comp}{If \code{TRUE}, retain the current output dimension for
+this update and warn if it falls short of \code{var_threshold}. By default,
+a threshold-based model reselects the number of components. A model
+fitted with an explicit \code{n_comp} always keeps that count.}
 }
 \value{
-Updated \code{whiten_model} object.
+Updated \code{whiten_model} object. The \code{lambda_update} field
+  records whether the intensity was supplied numerically (\code{"fixed"}),
+  estimated again (\code{"recomputed"}), or carried over from a previous
+  automatic fit (\code{"frozen"}).
 }
 \description{
 Updates a fitted \code{whiten_model} using only summary moments from
 new observations, avoiding a full refit from all historical data.
 Currently supports models fitted with
 \code{cov_estimator = "empirical"}.
+}
+\details{
+Unweighted cumulative updates recompute automatic OAS shrinkage.
+  Ledoit-Wolf and Schaefer-Strimmer require information beyond the stored
+  second moments. For these estimators, or after using weights or forgetting,
+  an automatic fit retains its last shrinkage intensity. The first such
+  update issues a warning. Refit on the original data to estimate a new
+  automatic intensity.
 }
 \examples{
 set.seed(1)

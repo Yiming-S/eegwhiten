@@ -15,7 +15,8 @@ predict_tensor(model, X_tensor)
 Whitened 3D array \code{[n_trials, n_components, n_time]}.
 }
 \description{
-Apply a whitening model to a 3D EEG tensor
+Named channels on the second axis are matched to the fitted channel
+order when training names are available. Trial and time names are preserved.
 }
 \examples{
 set.seed(1)

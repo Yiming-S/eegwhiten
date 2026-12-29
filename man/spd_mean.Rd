@@ -23,10 +23,13 @@ spd_mean(
 
 \item{max_iter}{Maximum iterations for the Riemannian mean.}
 
-\item{eps}{Numeric stability floor for eigenvalues.}
+\item{eps}{Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
+exceed \code{eps} times the largest for spectral transforms.}
 }
 \value{
-A \code{[p x p]} SPD matrix.
+A \code{[p x p]} SPD matrix. Named inputs are matched to the first
+  named covariance. The Riemannian solver shortens steps when the tangent
+  residual stalls and warns if the requested tolerance is not reached.
 }
 \description{
 Computes the average of several symmetric positive-definite covariance

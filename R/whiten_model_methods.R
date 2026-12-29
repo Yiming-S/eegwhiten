@@ -49,6 +49,7 @@ print.whiten_model <- function(x, ...) {
   cat("  weighted_fit:", show_val(sample_weighted), "\n")
   cat("  n_obs       :", show_val(n_obs), "\n")
   cat("  updates     :", show_val(update_count), "\n")
+  if (!is.null(x$lambda_update)) cat("  lambda_update:", x$lambda_update, "\n")
   if (identical(lambda_input, "auto")) {
     cat("  lambda_mode :", "auto (", lambda_method, ")\n", sep = "")
   }
@@ -96,6 +97,7 @@ summary.whiten_model <- function(object, data = NULL, Z = NULL, ...) {
     var_threshold = object$var_threshold,
     explained_var = object$explained_var,
     lambda = object$lambda,
+    lambda_update = object$lambda_update,
     lambda_input = if (!is.null(object$lambda_input)) object$lambda_input else as.character(object$lambda),
     lambda_method = if (!is.null(object$lambda_method)) object$lambda_method else NA_character_,
     shrink_target = if (!is.null(object$shrink_target)) object$shrink_target else "identity",
@@ -142,6 +144,7 @@ print.summary.whiten_model <- function(x, ...) {
   cat("  weighted_fit:", show_val(x$sample_weighted), "\n")
   cat("  n_obs       :", show_val(x$n_obs), "\n")
   cat("  updates     :", show_val(x$update_count), "\n")
+  if (!is.null(x$lambda_update)) cat("  lambda_update:", x$lambda_update, "\n")
   if (identical(x$lambda_input, "auto")) {
     cat("  lambda_mode :", "auto (", x$lambda_method, ")\n", sep = "")
   }

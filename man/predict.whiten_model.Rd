@@ -10,13 +10,16 @@
 \item{object}{A \code{whiten_model} object.}
 
 \item{newdata}{Numeric matrix with the same number of columns
-as the data used to fit the model.}
+as the data used to fit the model. If both matrices have explicit channel
+names, the columns are matched to the training order. Otherwise columns
+are matched by position.}
 
 \item{self_center}{Logical; if \code{TRUE}, center \code{newdata} by its own
 column means instead of the stored training mean. This is useful for
 cross-session / cross-subject transfer where the test data has shifted
 relative to the training distribution. Ignored when the model was fitted
-with \code{center = FALSE}.}
+with \code{center = FALSE}. Otherwise requires at least two rows.
+The batch mean is attached as \code{attr(Z, "whiten_center")} for inversion.}
 
 \item{...}{Unused.}
 

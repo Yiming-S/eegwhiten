@@ -14,12 +14,14 @@ recenter(X, reference = NULL, center = TRUE, lambda = 0, eps = 1e-10)
 \code{X} to the identity.}
 
 \item{center}{Logical; whether to subtract the column means before computing
-the covariance and before whitening.}
+the covariance and before whitening. With \code{FALSE}, use the raw
+cross-product divided by \code{n - 1}.}
 
 \item{lambda}{Numeric in \code{[0, 1]}; optional shrinkage of the covariance
 toward a scaled identity for stability with short epochs.}
 
-\item{eps}{Numeric stability floor for eigenvalues.}
+\item{eps}{Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
+exceed \code{eps} times the largest for spectral transforms.}
 }
 \value{
 A list with:

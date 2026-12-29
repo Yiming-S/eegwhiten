@@ -17,7 +17,7 @@ auto_tune_whitening(
   sample_weight = NULL,
   cv_folds = 5L,
   seed = NULL,
-  scoring = c("auto", "unsupervised", "accuracy"),
+  scoring = c("auto", "unsupervised", "accuracy", "legacy"),
   score_fn = NULL,
   tyler_tol = 1e-06,
   tyler_max_iter = 200,
@@ -26,7 +26,8 @@ auto_tune_whitening(
   fast = FALSE,
   sign_reference = NULL,
   top_n = 5L,
-  fast_tune = TRUE
+  fast_tune = TRUE,
+  fold_id = NULL
 )
 }
 \arguments{
@@ -53,16 +54,24 @@ in \code{[0, 1]} and \code{"auto"}.}
 
 \item{sample_weight}{Optional sample weights (used in training folds).}
 
-\item{cv_folds}{Number of folds.}
+\item{cv_folds}{Number of random folds. Stratification requires at least
+this many samples per class. Ignored when \code{fold_id} is supplied.}
 
 \item{seed}{Optional random seed.}
 
-\item{scoring}{Scoring mode: \code{"auto"}, \code{"unsupervised"}, or
-\code{"accuracy"}.}
+\item{scoring}{With \code{"auto"}, use nearest-centroid \code{"accuracy"}
+when labels are supplied and \code{"unsupervised"} otherwise. The
+unsupervised score is the negative Frobenius norm of the difference
+between the validation covariance and the identity, divided by the
+square root of the output dimension. \code{"legacy"} uses the previous
+negative sum of the absolute mean variance error and the off-diagonal
+Frobenius norm. Both built-in covariance scores need two rows per fold.}
 
 \item{score_fn}{Optional custom scoring function. For unsupervised tuning,
 called as \code{score_fn(Z_valid)}. For supervised tuning, called as
-\code{score_fn(Z_train, y_train, Z_valid, y_valid)}.}
+\code{score_fn(Z_train, y_train, Z_valid, y_valid)}. Each Z is a
+matrix of transformed rows using only the training fit. Return one
+finite number per fold. Higher scores win.}
 
 \item{tyler_tol}{Convergence tolerance for Tyler covariance.}
 
@@ -80,20 +89,34 @@ called as \code{score_fn(Z_valid)}. For supervised tuning, called as
 
 \item{fast_tune}{Logical; if \code{TRUE} (default), use an analytic shrinkage
 path for covariance-based methods (\code{"PCA"}, \code{"SVD"}, \code{"ZCA"})
-with \code{shrink_target = "identity"}, no \code{sample_weight}, and no
+with empirical or Tyler covariance, \code{shrink_target = "identity"},
+no \code{sample_weight}, and no
 \code{sign_reference}. Each fold's covariance is eigendecomposed once (with
 an exact base solver, so \code{eig_method} and \code{fast} are not used for
 these candidates) and reused across the entire
 \code{lambda}/\code{n_comp}/\code{var_threshold} grid, which can be
 dramatically faster. Set to \code{FALSE} to force a full model refit per
-candidate. Results are equivalent up to floating point; candidates whose
-resolved \code{lambda} reaches 1 (an isotropic, degenerate target) are
-automatically routed through the full refit so scoring and the returned
-model stay consistent.}
+candidate. Folds with a nearly isotropic target or numerically singular
+covariance use the full fit to handle eigenvalue ties and rank selection.}
+
+\item{fold_id}{Optional numeric, character or factor vector with one fold
+label per row. Each distinct label defines one validation set. Use
+subject or session IDs to hold out entire groups. Each training set
+needs at least two rows and, for supervised scoring, all classes.}
 }
 \value{
 A list of class \code{whiten_tune} containing the best model,
-  best parameters, and cross-validation ranking.
+  best parameters, cross-validation ranking, the row assignments
+  \code{fold_id}, and a \code{failures} data frame with each failed
+  configuration, fold label and error. Only candidates with finite scores
+  on every fold are ranked. The ranking column \code{mean_explained_var}
+  averages the fraction of the fitted spectrum retained across training
+  folds (correlation spectrum for PCA-cor, 1 for full dimensions).
+  Folds are weighted equally. Ties in mean
+  score favor lower standard deviation, then the original grid order.
+  For the built-in \code{"unsupervised"} score, ranking compares means
+  and standard deviations to 12 significant digits to ignore roundoff
+  between equivalent rotations.
 }
 \description{
 Performs cross-validation across candidate whitening configurations and
@@ -110,6 +133,9 @@ tuned <- auto_tune_whitening(
   cv_folds = 3, seed = 1, top_n = 4
 )
 head(tuned$ranking)
+# Hold out one entire recording at a time
+sessions <- rep(c("A", "B", "C"), each = 50)
+auto_tune_whitening(X, methods = "ZCA", fold_id = sessions)
 
 }
 \seealso{

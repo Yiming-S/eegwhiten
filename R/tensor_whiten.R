@@ -18,6 +18,7 @@
 
   X_perm <- aperm(X_tensor, c(1, 3, 2))
   X_mat <- array(X_perm, dim = c(n_trials * n_time, n_channels))
+  colnames(X_mat) <- dimnames(X_tensor)[[2L]]
 
   list(
     X_mat = X_mat,
@@ -25,6 +26,19 @@
     n_channels = n_channels,
     n_time = n_time
   )
+}
+
+# Replace only the feature axis. Preserve trial/time labels and axis names.
+.restore_tensor <- function(x, template, features) {
+  dims <- dim(template)
+  out <- aperm(array(x, c(dims[1L], dims[3L], ncol(x))), c(1, 3, 2))
+  labels <- dimnames(template)
+  if (!is.null(labels) || !is.null(features)) {
+    if (is.null(labels)) labels <- vector("list", 3L)
+    labels[2L] <- list(features)
+    dimnames(out) <- labels
+  }
+  out
 }
 
 #' Fit a whitening model from a 3D EEG tensor
@@ -53,6 +67,9 @@ whiten_model_tensor <- function(X_tensor, ...) {
 
 #' Apply a whitening model to a 3D EEG tensor
 #'
+#' Named channels on the second axis are matched to the fitted channel
+#' order when training names are available. Trial and time names are preserved.
+#'
 #' @param model A \code{whiten_model} object.
 #' @param X_tensor Numeric 3D array \code{[n_trials, n_channels, n_time]}.
 #'
@@ -79,8 +96,7 @@ predict_tensor <- function(model, X_tensor) {
   }
 
   Z_mat <- stats::predict(model, tm$X_mat)
-  Z_perm <- array(Z_mat, dim = c(tm$n_trials, tm$n_time, model$dim_out))
-  aperm(Z_perm, c(1, 3, 2))
+  .restore_tensor(Z_mat, X_tensor, colnames(Z_mat))
 }
 
 #' Inverse transform a whitened 3D EEG tensor
@@ -117,17 +133,11 @@ unwhiten_tensor <- function(model, Z_tensor) {
   }
 
   dims <- dim(Z_tensor)
-  n_trials <- dims[1]
   n_comp <- dims[2]
-  n_time <- dims[3]
   if (n_comp != model$dim_out) {
     stop(sprintf("Component mismatch: model expects %d components, tensor has %d.", model$dim_out, n_comp))
   }
 
-  Z_perm <- aperm(Z_tensor, c(1, 3, 2))
-  Z_mat <- array(Z_perm, dim = c(n_trials * n_time, n_comp))
-  X_mat <- unwhiten_fast(model, Z_mat)
-
-  X_perm <- array(X_mat, dim = c(n_trials, n_time, model$dim_in))
-  aperm(X_perm, c(1, 3, 2))
+  X_mat <- unwhiten_fast(model, .tensor_to_matrix(Z_tensor)$X_mat)
+  .restore_tensor(X_mat, Z_tensor, .model_channel_names(model))
 }

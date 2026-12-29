@@ -84,13 +84,21 @@ scale-invariant Schaefer-Strimmer intensity for the diagonal target
 a warning).}
 }
 \value{
-An object of class \code{"whiten_model"}.
+A \code{whiten_model} with the fitted transform, \code{channel_names}
+  (NULL for positional matching) and \code{kept_rows} (original row indices
+  of the initial training data retained after omission).
 }
 \description{
 The input matrix \code{X} is assumed to have trials/epochs in rows
 and channels or features in columns. This function estimates
 a centering vector and a whitening matrix, optionally using
 regularization (shrinkage) and dimensionality reduction.
+}
+\details{
+With a rank-deficient covariance, use shrinkage or specify
+  \code{n_comp} or \code{var_threshold} for PCA, PCA-cor or SVD.
+  Only directions above the numerical rank tolerance can be retained.
+  Correlation-based methods require positive variances.
 }
 \examples{
 set.seed(42)

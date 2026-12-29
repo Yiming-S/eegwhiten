@@ -11,11 +11,11 @@ check_condition(X)
 }
 \value{
 The condition number (a single positive numeric value, or
-  \code{Inf} if no positive eigenvalues exist).
+  \code{Inf} for a numerically rank-deficient covariance).
 }
 \description{
 Computes the condition number of the sample covariance matrix of
-\code{X}, defined as the ratio of the largest to smallest positive
+\code{X}, defined as the ratio of the largest to smallest
 eigenvalue. High values indicate ill-conditioning.
 }
 \examples{

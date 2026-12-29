@@ -4,12 +4,17 @@
 \alias{unwhiten_fast}
 \title{Optimized inverse transform from whitened space}
 \usage{
-unwhiten_fast(model, Z)
+unwhiten_fast(model, Z, center = NULL)
 }
 \arguments{
 \item{model}{A \code{whiten_model} object.}
 
 \item{Z}{Whitened data matrix.}
+
+\item{center}{Optional vector of means in training channel order. By default,
+use the \code{whiten_center} attribute from a self-centered prediction
+when present, or the training mean. Supply this vector explicitly if
+subsequent operations on \code{Z} removed that attribute.}
 }
 \value{
 Approximate reconstruction of the original data matrix.

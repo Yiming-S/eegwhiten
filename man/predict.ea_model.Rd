@@ -10,7 +10,8 @@
 \item{object}{An \code{ea_model} object returned by
 \code{euclidean_alignment()}.}
 
-\item{newdata}{A numeric matrix or a list of numeric matrices.}
+\item{newdata}{A numeric matrix or a list of numeric matrices. Named
+channels are matched to the fitted order when both sides have names.}
 
 \item{...}{Unused.}
 }

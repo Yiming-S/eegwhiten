@@ -6,11 +6,11 @@
 
 #' Fit a whitening matrix from a covariance matrix
 #'
-#' Compute a whitening matrix \code{W} from a symmetric
-#' positive-definite covariance matrix using one of the
-#' implemented methods.
+#' Compute a whitening matrix \code{W} from a covariance matrix.
+#' For a rank-deficient covariance, use positive shrinkage or request
+#' a reduction with PCA, PCA-cor or SVD to retain only positive directions.
 #'
-#' @param Sigma Symmetric positive-definite covariance matrix.
+#' @param Sigma Symmetric positive-semidefinite covariance matrix.
 #' @param method Whitening method.
 #'   Underscore aliases \code{"ZCA_cor"} and \code{"PCA_cor"} are also accepted.
 #' @param n_comp Integer (optional); Number of components to keep
@@ -63,7 +63,7 @@ whiten_fit <- function(Sigma,
     if (!is.numeric(n_comp) || length(n_comp) != 1L || !is.finite(n_comp)) {
       stop("n_comp must be a single finite numeric value.")
     }
-    if (n_comp != as.integer(n_comp) || n_comp < 1L) {
+    if (n_comp != floor(n_comp) || n_comp < 1L || n_comp > .Machine$integer.max) {
       stop("n_comp must be a positive integer.")
     }
     n_comp <- as.integer(n_comp)
@@ -71,72 +71,90 @@ whiten_fit <- function(Sigma,
   if (!is.null(n_comp) && !is.null(var_threshold)) {
     stop("Specify only one of n_comp or var_threshold.")
   }
-  
-  # All implemented methods expect symmetric PD covariance. For correlation-based
-  # methods, check positive-definiteness on the (scale-invariant) correlation
-  # matrix so heterogeneous channel scales are not falsely rejected.
-  S_pd_check <- if (method %in% c("PCA-cor", "ZCA-cor")) stats::cov2cor(Sigma) else Sigma
-  eig <- .check_symmetric_pd(S_pd_check, require_pd = TRUE)
-  d <- ncol(Sigma)
-  cond_num <- max(eig) / min(eig)
-  if (lambda == 0 && is.finite(cond_num) && cond_num > 1e8) {
-    warning(sprintf("Sigma is ill-conditioned (condition number ~ %.3e); consider lambda > 0 for stable whitening.", cond_num))
-  }
 
-  S <- Sigma
+  Sigma <- .align_cov_channels(Sigma, what = "Sigma")
+  if (!is_reduction) {
+    if (!is.null(n_comp)) warning("n_comp is ignored for ZCA/ZCA-cor/Cholesky.")
+    if (!is.null(var_threshold)) warning("var_threshold is ignored for ZCA/ZCA-cor/Cholesky.")
+    n_comp <- var_threshold <- NULL
+  }
+  if (!is.null(n_comp) && n_comp > ncol(Sigma)) {
+    stop("n_comp must be between 1 and ncol(Sigma).")
+  }
   if (lambda > 0) {
-    target_val <- mean(diag(Sigma))
-    target_mat <- diag(target_val, d)
-    S <- (1 - lambda) * Sigma + lambda * target_mat
+    # Shrinkage can restore rank, but should not mask an indefinite input.
+    ev <- .check_symmetric_pd(Sigma, require_pd = FALSE)
+    if (min(ev) < -max(ev) * .PD_REL_TOL) stop("Sigma must be positive semidefinite.")
   }
+  .fit_cov_transform(.shrink_cov(Sigma, lambda), method, n_comp, var_threshold,
+                     eig_method, fast, sign_reference, lambda, inverse = FALSE)$W
+}
 
-  if (is_reduction) {
-    if (is.null(n_comp) && !is.null(var_threshold)) {
-      spectrum_info <- if (method %in% c("PCA", "SVD") && lambda == 0) {
-        list(values = pmax(eig, 0), total = sum(diag(S)))
-      } else {
-        .component_spectrum_info(
-          S,
-          method,
-          eig_method = eig_method,
-          fast = fast
-        )
-      }
-      n_comp <- .n_comp_from_threshold(spectrum_info$values, var_threshold)
-    }
-    if (!is.null(n_comp) && (n_comp < 1L || n_comp > d)) {
-      stop("n_comp must be between 1 and ncol(Sigma).")
-    }
+# The initial fit, low-level covariance API and incremental update share the
+# same rank, component-selection and sign rules. S already includes shrinkage.
+.fit_cov_transform <- function(S, method, n_comp, var_threshold, eig_method,
+                               fast, sign_reference, lambda, inverse = TRUE) {
+  .check_symmetric_pd(S, require_pd = FALSE, return_eigen = FALSE)
+  d <- ncol(S)
+  reduce <- .is_reduction_method(method)
+  use_cor <- method %in% c("PCA-cor", "ZCA-cor")
+  if (use_cor && any(diag(S) <= 0)) {
+    stop("Correlation whitening requires positive channel variances.")
+  }
+  target <- if (use_cor) stats::cov2cor(S) else S
+  # A partial decomposition is sufficient only when the unobserved spectrum
+  # is known to be positive. Fall back to the full spectrum on a failed chol.
+  partial <- reduce && !is.null(n_comp) && n_comp < d && eig_method != "base" &&
+    lambda < 1 &&
+    tryCatch({ chol(target); TRUE }, error = function(e) FALSE)
+  if (method == "Cholesky") {
+    ev <- .check_symmetric_pd(target, require_pd = TRUE)
   } else {
-    if (!is.null(n_comp)) {
-      warning("n_comp is ignored for ZCA/ZCA-cor/Cholesky.")
-      n_comp <- NULL
-    }
+    dec <- .eigen_spd(target, k = if (partial) n_comp else d,
+                      method = eig_method, fast = fast)
+    ev <- dec$values
+  }
+  cutoff <- max(ev) * .PD_REL_TOL
+  rank <- sum(ev > cutoff)
+  if (max(ev) <= 0 || min(ev) < -cutoff || rank == 0L) {
+    stop("Covariance must be positive-definite on the retained subspace.")
+  }
+  if (rank < length(ev) && (!reduce || (is.null(n_comp) && is.null(var_threshold)))) {
+    stop("Covariance must be positive-definite. Use shrinkage or select fewer components.")
+  }
+  explained <- NA_real_
+  if (reduce) {
     if (!is.null(var_threshold)) {
-      warning("var_threshold is ignored for ZCA/ZCA-cor/Cholesky.")
+      n_comp <- .n_comp_from_threshold(ev[seq_len(rank)], var_threshold)
     }
+    if (is.null(n_comp)) n_comp <- d
+    if (n_comp > rank) {
+      stop(sprintf("n_comp exceeds the numerical rank (%d). Reduce n_comp or use shrinkage.", rank))
+    }
+    explained <- min(1, .explained_ratio(ev, n_comp, total = sum(diag(target))))
   }
-  attr(S, ".checked_spd") <- TRUE
+  cond <- max(ev) / ev[if (reduce) n_comp else d]
+  if (lambda == 0 && cond > 1e8) {
+    warning(sprintf("Covariance is ill-conditioned (condition number ~ %.3e); consider lambda > 0.", cond))
+  }
 
-  args <- list(Sigma = S, returnW = TRUE, PhiPsi = FALSE)
-  
-  # Only pass n_comp to methods that support it to avoid "unused argument" errors
-  if (is_reduction && !is.null(n_comp)) {
+  # The validation flag is local to this call. Never mark a rank-deficient
+  # covariance stored in a model as positive-definite.
+  checked <- S
+  attr(checked, ".checked_spd") <- TRUE
+  args <- list(Sigma = checked, returnW = TRUE, PhiPsi = FALSE, return_decomp = inverse)
+  if (reduce) {
     args$n_comp <- n_comp
-  }
-  if (is_reduction && !is.null(sign_reference)) {
     args$sign_ref <- sign_reference
   }
-  if (method %in% c("PCA", "PCA-cor", "SVD", "ZCA", "ZCA-cor")) {
+  if (method != "Cholesky") {
+    args$precomp <- dec
     args$eig_method <- eig_method
     args$fast <- fast
   }
-  
-  # Call the specific function (e.g., PCA(Sigma, ...))
-  res <- do.call(.method_to_function(method), args)
-  
-  if (is.null(res$W)) stop("Whitening matrix W is NULL.")
-  res$W
+  result <- do.call(.method_to_function(method), args)
+  list(W = result$W, decomp = result$decomp, n_comp = n_comp,
+       explained_var = explained, cov = S)
 }
 
 #' Fit a whitening model for EEG data
@@ -188,7 +206,14 @@ whiten_fit <- function(Sigma,
 #' @param sign_reference Optional reference vectors used for stable component
 #'   sign orientation in \code{"PCA"}, \code{"PCA-cor"}, and \code{"SVD"}.
 #'
-#' @return An object of class \code{"whiten_model"}.
+#' @details With a rank-deficient covariance, use shrinkage or specify
+#'   \code{n_comp} or \code{var_threshold} for PCA, PCA-cor or SVD.
+#'   Only directions above the numerical rank tolerance can be retained.
+#'   Correlation-based methods require positive variances.
+#'
+#' @return A \code{whiten_model} with the fitted transform, \code{channel_names}
+#'   (NULL for positional matching) and \code{kept_rows} (original row indices
+#'   of the initial training data retained after omission).
 #'
 #' @seealso \code{\link{predict.whiten_model}} to apply the model,
 #'   \code{\link{unwhiten}} for inverse transforms,
@@ -237,25 +262,10 @@ whiten_model <- function(X, center = TRUE,
   is_reduction <- .is_reduction_method(method)
   .check_var_threshold(var_threshold)
 
-  if (!is.matrix(X)) stop("X must be a matrix.")
-  if (!is.numeric(X)) stop("X must be a numeric matrix.")
-  if (any(!is.finite(X))) {
-    if (na_action == "error") stop("X must contain only finite values.")
-    na_keep <- rowSums(!is.finite(X)) == 0
-    n_drop <- sum(!na_keep)
-    # Keep optional sample weights aligned with the surviving rows. Validate
-    # against the ORIGINAL row count so a mis-sized weight cannot slip through.
-    if (!is.null(sample_weight)) {
-      if (!is.numeric(sample_weight) || length(sample_weight) != nrow(X)) {
-        stop("sample_weight must be a finite numeric vector with length nrow(X).")
-      }
-      sample_weight <- sample_weight[na_keep]
-    }
-    X <- X[na_keep, , drop = FALSE]
-    if (n_drop > 0L) {
-      warning(sprintf("Dropped %d row(s) of X containing non-finite values.", n_drop))
-    }
-  }
+  input <- .prepare_whiten_rows(X, sample_weight, na_action)
+  channel_names <- .channel_names(X)
+  X <- input$X
+  sample_weight <- input$weights
   if (!is.logical(center) || length(center) != 1L || is.na(center)) {
     stop("center must be TRUE or FALSE.")
   }
@@ -285,7 +295,7 @@ whiten_model <- function(X, center = TRUE,
     if (!is.numeric(n_comp) || length(n_comp) != 1L || !is.finite(n_comp)) {
       stop("n_comp must be a single finite numeric value.")
     }
-    if (n_comp != as.integer(n_comp)) {
+    if (n_comp != floor(n_comp) || n_comp > .Machine$integer.max) {
       stop("n_comp must be an integer.")
     }
     n_comp <- as.integer(n_comp)
@@ -322,7 +332,7 @@ whiten_model <- function(X, center = TRUE,
   if (is.null(colnames(X))) {
     colnames(X) <- paste0("V", seq_len(d))
   }
-  
+
   # 1. Covariance estimation
   cov_fit <- .estimate_covariance(
     X,
@@ -342,117 +352,33 @@ whiten_model <- function(X, center = TRUE,
   # lambda_method and uses Schaefer-Strimmer); reported in the model metadata.
   lambda_method_used <- if (shrink_target == "diagonal") "ss" else lambda_method
   if (lambda_auto) {
-    Xc <- if (center) .center_cols(X, mu) else X
-    lambda <- if (shrink_target == "diagonal") {
-      # Scale-invariant Schaefer-Strimmer intensity for the diagonal target.
-      .lambda_ss(Xc)
-    } else if (lambda_method == "oas") {
-      .lambda_oas(Xc)
+    if (lambda_method_used == "oas") {
+      lambda <- .lambda_oas_cov(S, n)
     } else {
-      .lambda_lw(Xc)
+      Xc <- if (center) .center_cols(X, mu) else X
+      lambda <- if (lambda_method_used == "ss") .lambda_ss(Xc) else .lambda_lw(Xc)
     }
   }
-
-  # Apply shrinkage toward the chosen target.
   S <- .shrink_cov(S, lambda, target = shrink_target)
-
-  # Positive-definiteness, conditioning, and (for covariance-based methods that
-  # need the full spectrum) a single eigendecomposition reused by the method.
-  is_cov_based <- method %in% c("PCA", "SVD", "ZCA")
-  need_full_eigs <- !is_reduction || !is.null(var_threshold) || is.null(n_comp) || identical(eig_method, "base")
-  precomp_eig <- NULL
-  if (need_full_eigs && is_cov_based) {
-    .check_symmetric_pd(S, require_pd = FALSE, return_eigen = FALSE)
-    precomp_eig <- .eigen_spd(S, k = d, method = eig_method, fast = fast)
-    eig_shrunk <- precomp_eig$values
-    # Scale-invariant positive-definiteness test (relative to the largest
-    # eigenvalue) so well-conditioned data at any magnitude (e.g. EEG in volts)
-    # is not falsely rejected.
-    max_eig <- max(eig_shrunk)
-    if (!is.finite(max_eig) || max_eig <= 0 || min(eig_shrunk) <= max_eig * .PD_REL_TOL) {
-      stop(sprintf("Sample covariance must be positive-definite (min/max eigenvalue = %g / %g). Try lambda='auto' or lambda > 0.", min(eig_shrunk), max_eig))
-    }
-    cond_raw <- max_eig / min(pmax(eig_shrunk, .Machine$double.eps))
-  } else {
-    # For correlation-based methods, check positive-definiteness on the
-    # (scale-invariant) correlation matrix rather than the covariance.
-    S_check <- if (method %in% c("PCA-cor", "ZCA-cor")) stats::cov2cor(S) else S
-    eig_shrunk <- .check_symmetric_pd(S_check, require_pd = TRUE, return_eigen = need_full_eigs)
-    cond_raw <- if (need_full_eigs) {
-      max(eig_shrunk) / min(pmax(eig_shrunk, .Machine$double.eps))
-    } else {
-      tryCatch(1 / rcond(S_check), error = function(e) NA_real_)
-    }
-  }
-  if (lambda == 0 && is.finite(cond_raw) && cond_raw > 1e8) {
-    warning(sprintf("Sample covariance is ill-conditioned (condition number ~ %.3e); consider lambda='auto' or lambda > 0.", cond_raw))
-  }
-  attr(S, ".checked_spd") <- TRUE
-
-  n_comp_final <- n_comp
-  explained_var <- NA_real_
-  spectrum_info <- NULL
-  if (is_reduction) {
-    if (is.null(n_comp_final) && !is.null(var_threshold)) {
-      spectrum_info <- if (method %in% c("PCA", "SVD") && need_full_eigs) {
-        list(values = pmax(eig_shrunk, 0), total = sum(diag(S)))
-      } else {
-        .component_spectrum_info(S, method, eig_method = eig_method, fast = fast)
-      }
-      n_comp_final <- .n_comp_from_threshold(spectrum_info$values, var_threshold)
-    }
-    if (is.null(n_comp_final)) {
-      n_comp_final <- d
-    }
-    if (is.null(spectrum_info)) {
-      k_spec <- min(n_comp_final, d)
-      spectrum_info <- if (method %in% c("PCA", "SVD") && need_full_eigs) {
-        list(values = pmax(eig_shrunk[seq_len(k_spec)], 0), total = sum(diag(S)))
-      } else {
-        .component_spectrum_info(
-          S,
-          method,
-          k = k_spec,
-          eig_method = eig_method,
-          fast = fast
-        )
-      }
-    }
-    explained_var <- .explained_ratio(spectrum_info$values, n_comp_final, total = spectrum_info$total)
-  }
-  
-  # 3. Fit Whitening Matrix
-  fit_args <- list(Sigma = S, returnW = TRUE, PhiPsi = FALSE, return_decomp = TRUE)
-  if (is_reduction && !is.null(n_comp_final)) {
-    fit_args$n_comp <- n_comp_final
-  }
-  if (is_reduction && !is.null(sign_reference)) {
-    fit_args$sign_ref <- sign_reference
-  }
-  if (method %in% c("PCA", "PCA-cor", "SVD", "ZCA", "ZCA-cor")) {
-    fit_args$eig_method <- eig_method
-    fit_args$fast <- fast
-  }
-  if (!is.null(precomp_eig)) {
-    fit_args$precomp <- precomp_eig
-  }
-
-  res <- do.call(.method_to_function(method), fit_args)
-  W   <- res$W
-  decomp <- if (!is.null(res$decomp)) res$decomp else list()
+  fit <- .fit_cov_transform(S, method, n_comp, var_threshold, eig_method,
+                            fast, sign_reference, lambda)
+  W <- fit$W
+  decomp <- fit$decomp
   inv_tW <- if (!is.null(decomp$inv_tW)) decomp$inv_tW else .pinv(t(W))
   sign_basis <- if (!is.null(decomp$U)) decomp$U else NULL
-  
+
   structure(
     list(
       W      = W,
       Wt     = t(W),
       center = mu,
       center_enabled = center,
+      channel_names = channel_names,
+      kept_rows = input$kept_rows,
       method = method,
-      n_comp = n_comp_final,
+      n_comp = fit$n_comp,
       var_threshold = var_threshold,
-      explained_var = explained_var,
+      explained_var = fit$explained_var,
       lambda = lambda,
       lambda_input = if (lambda_auto) "auto" else as.character(lambda),
       lambda_method = if (lambda_auto) lambda_method_used else NA_character_,
@@ -483,12 +409,15 @@ whiten_model <- function(X, center = TRUE,
 #'
 #' @param object A \code{whiten_model} object.
 #' @param newdata Numeric matrix with the same number of columns
-#'   as the data used to fit the model.
+#'   as the data used to fit the model. If both matrices have explicit channel
+#'   names, the columns are matched to the training order. Otherwise columns
+#'   are matched by position.
 #' @param self_center Logical; if \code{TRUE}, center \code{newdata} by its own
 #'   column means instead of the stored training mean. This is useful for
 #'   cross-session / cross-subject transfer where the test data has shifted
 #'   relative to the training distribution. Ignored when the model was fitted
-#'   with \code{center = FALSE}.
+#'   with \code{center = FALSE}. Otherwise requires at least two rows.
+#'   The batch mean is attached as \code{attr(Z, "whiten_center")} for inversion.
 #' @param ... Unused.
 #' @param recenter Deprecated; use \code{self_center}.
 #'
@@ -523,6 +452,11 @@ predict.whiten_model <- function(object, newdata, self_center = FALSE, ..., rece
     stop(sprintf("Mismatch: Model expects %d columns, but newdata has %d.", d, ncol(newdata)))
   }
 
+  newdata <- .align_channels(newdata, .model_channel_names(object))
+  if (isTRUE(object$center_enabled) && self_center && nrow(newdata) < 2L) {
+    stop("self_center = TRUE requires at least 2 rows. Use the training mean for single samples.")
+  }
+
   # Center using stored mean (skip if centering was disabled).
   # self_center = TRUE uses the new data's own column means instead.
   Xc <- if (isTRUE(object$center_enabled)) {
@@ -544,6 +478,7 @@ predict.whiten_model <- function(object, newdata, self_center = FALSE, ..., rece
     colnames(Z) <- paste0("Comp", seq_len(k))
   }
   attr(Z, "method") <- object$method
+  if (isTRUE(object$center_enabled) && self_center) attr(Z, "whiten_center") <- mu
 
   Z
 }
@@ -552,6 +487,10 @@ predict.whiten_model <- function(object, newdata, self_center = FALSE, ..., rece
 #'
 #' @param model A \code{whiten_model} object.
 #' @param Z Whitened data matrix.
+#' @param center Optional vector of means in training channel order. By default,
+#'   use the \code{whiten_center} attribute from a self-centered prediction
+#'   when present, or the training mean. Supply this vector explicitly if
+#'   subsequent operations on \code{Z} removed that attribute.
 #'
 #' @return Approximate reconstruction of the original data matrix.
 #'
@@ -570,7 +509,7 @@ predict.whiten_model <- function(object, newdata, self_center = FALSE, ..., rece
 #' max(abs(X_rec - X))
 #'
 #' @export
-unwhiten <- function(model, Z) {
+unwhiten <- function(model, Z, center = NULL) {
   io <- .order_model_first(model, Z, "whiten_model", "unwhiten")
   model <- io$model
   Z <- io$data
@@ -583,6 +522,16 @@ unwhiten <- function(model, Z) {
     stop(sprintf("Mismatch: model expects %d whitened components, but Z has %d.", k, ncol(Z)))
   }
 
+  if (is.null(center)) center <- attr(Z, "whiten_center", exact = TRUE)
+  if (is.null(center)) center <- model$center
+  if (!is.numeric(center) || !is.null(dim(center)) ||
+      length(center) != length(model$center) || any(!is.finite(center))) {
+    stop("center must be a finite numeric vector with one value per input channel.")
+  }
+  idx <- .channel_order(.validate_channel_names(names(center), "center"),
+                        .model_channel_names(model), "center")
+  if (!is.null(idx)) center <- center[idx]
+  Z <- .align_channels(Z, rownames(model$W), "Z")
   A_inv <- model$inv_tW
   if (is.null(A_inv)) {
     A <- t(model$W)
@@ -600,7 +549,7 @@ unwhiten <- function(model, Z) {
   }
 
   Xc <- Z %*% A_inv
-  X  <- sweep(Xc, 2, model$center, "+")
+  X  <- sweep(Xc, 2, center, "+")
 
   colnames(X) <- names(model$center)
   X
@@ -612,6 +561,10 @@ unwhiten <- function(model, Z) {
 #'
 #' @param model A \code{whiten_model} object.
 #' @param Z Whitened data matrix.
+#' @param center Optional vector of means in training channel order. By default,
+#'   use the \code{whiten_center} attribute from a self-centered prediction
+#'   when present, or the training mean. Supply this vector explicitly if
+#'   subsequent operations on \code{Z} removed that attribute.
 #'
 #' @return Approximate reconstruction of the original data matrix.
 #'
@@ -629,27 +582,9 @@ unwhiten <- function(model, Z) {
 #' X_rec <- unwhiten_fast(m, Z)
 #'
 #' @export
-unwhiten_fast <- function(model, Z) {
+unwhiten_fast <- function(model, Z, center = NULL) {
   io <- .order_model_first(model, Z, "whiten_model", "unwhiten_fast")
-  model <- io$model
-  Z <- io$data
-  if (!is.matrix(Z)) stop("Z must be a matrix.")
-  if (!is.numeric(Z)) stop("Z must be a numeric matrix.")
-  if (any(!is.finite(Z))) stop("Z must contain only finite values.")
-
-  k <- if (!is.null(model$dim_out)) model$dim_out else nrow(model$W)
-  if (ncol(Z) != k) {
-    stop(sprintf("Mismatch: model expects %d whitened components, but Z has %d.", k, ncol(Z)))
-  }
-
-  if (!is.null(model$inv_tW)) {
-    Xc <- Z %*% model$inv_tW
-    X <- sweep(Xc, 2, model$center, "+")
-    colnames(X) <- names(model$center)
-    return(X)
-  }
-
-  unwhiten(model, Z)
+  unwhiten(io$model, io$data, center = center)
 }
 
 #' Diagnostic check for whitening quality
@@ -684,6 +619,7 @@ check_whitening <- function(Z) {
   if (!is.numeric(Z)) stop("Z must be a numeric matrix.")
   if (any(!is.finite(Z))) stop("Z must contain only finite values.")
 
+  if (nrow(Z) < 2L || ncol(Z) < 1L) stop("Z must have at least 2 rows and 1 column.")
   S <- stats::cov(Z)
   d <- ncol(Z)
 

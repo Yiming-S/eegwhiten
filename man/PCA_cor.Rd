@@ -12,7 +12,8 @@ PCA_cor(
   PhiPsi = TRUE,
   return_decomp = FALSE,
   eig_method = c("auto", "base", "rspectra"),
-  fast = FALSE
+  fast = FALSE,
+  precomp = NULL
 )
 }
 \arguments{
@@ -36,6 +37,9 @@ fast inverse transformation.}
 
 \item{fast}{Logical; if \code{TRUE}, use faster iterative eigensolver
 settings when available.}
+
+\item{precomp}{Optional precomputed eigendecomposition of the correlation
+matrix for internal reuse.}
 }
 \value{
 A list with some of the elements:

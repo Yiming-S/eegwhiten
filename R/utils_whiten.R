@@ -140,14 +140,20 @@
 
   if (use_rs) {
     opts <- if (fast) list(tol = 1e-4, maxitr = 1000) else list()
+    # Avoid absolute solver tolerances distorting tiny voltage covariances.
+    magnitude <- max(abs(Sigma))
+    if (magnitude == 0) stop("Sigma must be positive-definite.")
     rs <- RSpectra::eigs_sym(
-      .symmetrize(Sigma),
+      .symmetrize(Sigma) / magnitude,
       k = k,
       which = "LM",
       opts = opts
     )
+    if (length(rs$values) != k || any(!is.finite(rs$values))) {
+      stop("RSpectra failed to return the requested eigenvalues. Try eig_method = 'base'.")
+    }
     ord <- order(Re(rs$values), decreasing = TRUE)
-    values <- Re(rs$values[ord])
+    values <- Re(rs$values[ord]) * magnitude
     vectors <- Re(rs$vectors[, ord, drop = FALSE])
     return(list(values = values, vectors = vectors, engine = "RSpectra"))
   }
@@ -185,7 +191,7 @@
   n <- nrow(X)
   w <- .validate_sample_weight(sample_weight, n, allow_null = TRUE)
   if (is.null(w)) {
-    w <- rep(1, n)
+    return(list(sum_w = n, sum_w2 = n, sum_x = colSums(X), sum_xx = crossprod(X)))
   }
   sw <- sum(w)
   sw2 <- sum(w ^ 2)
@@ -263,6 +269,19 @@
   )
 }
 
+# Midpoint at exactly half the mass, matching median() for equal weights.
+.weighted_median <- function(x, w) {
+  if (all(w == w[1L])) return(stats::median(x))
+  idx <- order(x)
+  mass <- cumsum(w[idx])
+  half <- sum(w) / 2
+  k <- which(mass >= half)[1L]
+  if (mass[k] == half && k < length(x)) {
+    return(mean(x[idx[c(k, k + 1L)]]))
+  }
+  x[idx[k]]
+}
+
 # Robust Tyler covariance estimator
 .cov_tyler <- function(X,
                        center = TRUE,
@@ -276,7 +295,8 @@
   if (!is.numeric(tol) || length(tol) != 1L || !is.finite(tol) || tol <= 0) {
     stop("tyler_tol must be a positive finite scalar.")
   }
-  if (!is.numeric(max_iter) || length(max_iter) != 1L || !is.finite(max_iter) || max_iter < 1) {
+  if (!is.numeric(max_iter) || length(max_iter) != 1L || !is.finite(max_iter) ||
+      max_iter < 1 || max_iter != floor(max_iter) || max_iter > .Machine$integer.max) {
     stop("tyler_max_iter must be a positive integer.")
   }
   if (!is.numeric(eps) || length(eps) != 1L || !is.finite(eps) || eps <= 0) {
@@ -289,20 +309,25 @@
   w <- .validate_sample_weight(sample_weight, n, allow_null = TRUE)
   if (is.null(w)) {
     w <- rep(1, n)
+  } else if (any(w == 0)) {
+    X <- X[w > 0, , drop = FALSE]
+    w <- w[w > 0]
   }
+  if (length(w) < 2L) stop("Tyler estimation requires at least two positive weights.")
   sw <- sum(w)
   sw2 <- sum(w ^ 2)
   mu <- colSums(X * w) / sw
   Xc <- sweep(X, 2, mu, "-")
 
-  S <- crossprod(Xc) / max(n - 1L, 1L)
-  S <- .symmetrize(S + eps * diag(d))
-  trS <- sum(diag(S))
-  if (!is.finite(trS) || trS <= eps) {
-    S <- diag(1, d)
-  } else {
-    S <- S * (d / trS)
+  # Apply the numerical floors in dimensionless units. A single scale
+  # preserves relative channel amplitudes when converting volts to microvolts.
+  S <- crossprod(Xc * sqrt(w / sw))
+  scale2 <- mean(diag(S))
+  if (!is.finite(scale2) || scale2 <= 0) {
+    stop("Tyler estimation requires positive, finite total variance.")
   }
+  Xc <- Xc / sqrt(scale2)
+  S <- (S / scale2 + eps * diag(d)) / (1 + eps)
 
   converged <- FALSE
   for (iter in seq_len(max_iter)) {
@@ -334,21 +359,20 @@
 
   # Tyler's iteration estimates only the SHAPE (normalized to trace = d); it is
   # scale-free, so whitening with it would not produce unit-variance data.
-  # Restore the scale with a robust, consistency-correcting factor: under an
-  # elliptical model x^T S_shape^{-1} x / sigma^2 ~ chi^2_d, so
-  # sigma^2 = median_i(x_i^T S_shape^{-1} x_i) / qchisq(0.5, d).
+  # Use the weighted median of the squared distances with Gaussian
+  # calibration, then restore the original measurement units.
   Sinv <- tryCatch(
     chol2inv(chol(S)),
     error = function(e) chol2inv(chol(S + eps * diag(d)))
   )
   q_scale <- rowSums((Xc %*% Sinv) * Xc)
-  q_scale <- q_scale[is.finite(q_scale) & q_scale > 0]
-  if (length(q_scale) > 0L) {
-    sigma2 <- stats::median(q_scale) / stats::qchisq(0.5, df = d)
-    if (is.finite(sigma2) && sigma2 > 0) {
-      S <- S * sigma2
-    }
+  valid <- is.finite(q_scale) & q_scale > 0
+  if (!any(valid)) stop("Tyler estimation found no positive finite distances.")
+  sigma2 <- .weighted_median(q_scale[valid], w[valid]) / stats::qchisq(0.5, df = d)
+  if (!is.finite(sigma2) || sigma2 <= 0) {
+    stop("Tyler estimation could not recover a positive finite scale.")
   }
+  S <- S * (sigma2 * scale2)
 
   list(
     cov = S,
@@ -389,16 +413,16 @@
   )
 }
 
-# Default unsupervised whitening score
+# Relative Frobenius deviation from I. Opposite variance errors must not cancel.
 .default_whitening_score <- function(Z) {
-  d <- check_whitening(Z)
-  -(abs(d$diag_mean - 1) + d$offdiag_frob)
+  S <- stats::cov(Z)
+  diag(S) <- diag(S) - 1
+  -norm(S, "F") / sqrt(ncol(S))
 }
 
 # Default supervised score: nearest-centroid accuracy
 .default_supervised_score <- function(Z_train, y_train, Z_valid, y_valid) {
-  y_train <- as.factor(y_train)
-  y_valid <- as.factor(y_valid)
+  y_train <- droplevels(as.factor(y_train))
   cls <- levels(y_train)
   centers <- do.call(
     rbind,
@@ -406,21 +430,52 @@
       colMeans(Z_train[y_train == cl, , drop = FALSE])
     })
   )
-  rownames(centers) <- cls
-  dmat <- as.matrix(stats::dist(rbind(centers, Z_valid)))
-  nc <- length(cls)
-  dv <- dmat[seq_len(nc), (nc + 1):ncol(dmat), drop = FALSE]
-  pred <- cls[max.col(-t(dv), ties.method = "first")]
+  # Shift both matrices before taking inner products to avoid cancellation
+  # when coordinates share a large offset. Row norms cancel across classes.
+  origin <- centers[1L, ]
+  centers <- .center_cols(centers, origin)
+  Z_valid <- .center_cols(Z_valid, origin)
+  scores <- sweep(tcrossprod(Z_valid, centers), 2L, rowSums(centers^2) / 2, "-")
+  pred <- cls[max.col(scores, ties.method = "first")]
   mean(pred == as.character(y_valid))
 }
 
 # Build fold indices for cross-validation
-.make_cv_folds <- function(n, k = 5L, y = NULL, seed = NULL) {
-  if (!is.numeric(k) || length(k) != 1L || !is.finite(k) || k < 2) {
+.make_cv_folds <- function(n, k = 5L, y = NULL, seed = NULL, fold_id = NULL) {
+  if (!is.null(y)) {
+    if (!is.atomic(y) || !is.null(dim(y)) || length(y) != n || anyNA(y) ||
+        (is.numeric(y) && any(!is.finite(y)))) {
+      stop("y must be a vector of non-missing class labels of length nrow(X).")
+    }
+    y <- droplevels(as.factor(y))
+    if (nlevels(y) < 2L) stop("Supervised tuning requires at least two classes.")
+  }
+  if (!is.null(fold_id)) {
+    if (!(is.numeric(fold_id) || is.character(fold_id) || is.factor(fold_id)) ||
+        !is.null(dim(fold_id)) || length(fold_id) != n || anyNA(fold_id) ||
+        (is.numeric(fold_id) && any(!is.finite(fold_id))) ||
+        any(!nzchar(trimws(as.character(fold_id))))) {
+      stop("fold_id must contain one non-missing fold label per row of X.")
+    }
+    ids <- match(fold_id, unique(fold_id))
+    if (max(ids) < 2L) stop("fold_id must define at least two folds.")
+    if (!is.null(y) && any(vapply(split(ids, y), function(g) length(unique(g)) < 2L,
+                                  logical(1)))) {
+      stop("fold_id must leave every class represented in each training set.")
+    }
+    # With fixed folds, stochastic estimators and custom scorers still use RNG.
+    if (!is.null(seed)) set.seed(seed)
+    return(split(seq_len(n), ids))
+  }
+
+  if (!is.numeric(k) || length(k) != 1L || !is.finite(k) || k < 2 || k != floor(k)) {
     stop("cv_folds must be an integer >= 2.")
   }
-  k <- as.integer(k)
   if (k > n) stop("cv_folds cannot exceed nrow(X).")
+  k <- as.integer(k)
+  if (!is.null(y) && any(table(y) < k)) {
+    stop("Each class must have at least cv_folds samples for stratified tuning. Reduce cv_folds or set fold_id.")
+  }
   if (!is.null(seed)) set.seed(seed)
 
   if (is.null(y)) {
@@ -428,48 +483,10 @@
     return(split(idx, rep(seq_len(k), length.out = n)))
   }
 
-  if (length(y) != n) {
-    stop("y must have length nrow(X).")
-  }
-
-  y <- as.factor(y)
-  folds <- vector("list", k)
-  for (i in seq_len(k)) folds[[i]] <- integer(0)
-
-  for (cl in levels(y)) {
-    idx <- which(y == cl)
-    idx <- sample(idx)
-    bin <- split(idx, rep(seq_len(k), length.out = length(idx)))
-    for (i in seq_len(k)) {
-      folds[[i]] <- c(folds[[i]], bin[[i]])
-    }
-  }
-  lapply(folds, sort)
-}
-
-# Return component spectrum used for dimensionality decisions
-.component_spectrum_info <- function(Sigma,
-                                     method,
-                                     k = NULL,
-                                     eig_method = c("auto", "base", "rspectra"),
-                                     fast = FALSE) {
-  method <- .normalize_whiten_method(method)
-  eig_method <- match.arg(eig_method)
-  if (method == "PCA-cor") {
-    R <- stats::cov2cor(Sigma)
-    dec <- .eigen_spd(R, k = k, method = eig_method, fast = fast)
-    total <- ncol(R)
-  } else if (method %in% c("PCA", "SVD")) {
-    dec <- .eigen_spd(Sigma, k = k, method = eig_method, fast = fast)
-    total <- sum(diag(Sigma))
-  } else {
-    stop("Component spectrum is only defined for PCA, PCA-cor, and SVD.")
-  }
-  list(
-    values = pmax(dec$values, 0),
-    total = max(total, .Machine$double.eps),
-    engine = dec$engine
-  )
+  # Cycle continuously across classes so extra rows do not all go to fold 1.
+  shuffled <- lapply(split(seq_len(n), y), function(idx) idx[sample.int(length(idx))])
+  idx <- unlist(shuffled, use.names = FALSE)
+  lapply(split(idx, rep(seq_len(k), length.out = n)), sort)
 }
 
 # Pick minimum k such that cumulative explained variance reaches threshold
@@ -554,63 +571,11 @@
   (1 - lambda) * d_vals + lambda * cc
 }
 
-# Build whitening outputs for covariance-based methods (PCA, SVD, ZCA) directly
-# from an eigendecomposition S = U diag(d_vals) U^T of the (already shrunk)
-# covariance. Returns W, its inverse map inv_tW, and the retained U / D.
-# This mirrors the math in PCA()/SVD()/ZCA() and is shared by the fast tuning path.
-.whiten_from_cov_eig <- function(method, U, d_vals, n_comp = NULL,
-                                 sign_ref = NULL, col_names = NULL) {
-  method <- .normalize_whiten_method(method)
-  if (!method %in% c("PCA", "SVD", "ZCA")) {
-    stop("'.whiten_from_cov_eig' supports only PCA, SVD, and ZCA.")
-  }
-  d <- nrow(U)
-
-  if (method == "ZCA") {
-    inv_sqrt <- 1 / sqrt(d_vals)
-    W <- tcrossprod(sweep(U, 2L, inv_sqrt, "*"), U)
-    inv_tW <- tcrossprod(sweep(U, 2L, sqrt(d_vals), "*"), U)
-    row_names <- paste0("L", seq_len(d))
-    U_out <- U
-    D_out <- d_vals
-  } else {
-    k <- if (is.null(n_comp)) length(d_vals) else as.integer(n_comp)
-    Uk <- U[, seq_len(k), drop = FALSE]
-    dk <- d_vals[seq_len(k)]
-    Uk <- .fix_component_sign(Uk, sign_ref = sign_ref)
-    W <- sweep(t(Uk), 1L, 1 / sqrt(dk), "*")
-    inv_tW <- sweep(t(Uk), 1L, sqrt(dk), "*")
-    row_names <- paste0(if (method == "SVD") "SV" else "PC", seq_len(k))
-    U_out <- Uk
-    D_out <- dk
-  }
-
-  W <- .set_matrix_attr(W, row_names = row_names, col_names = col_names, method = method)
-  list(W = W, inv_tW = inv_tW, U = U_out, D = D_out)
-}
-
 # Subtract a per-column vector from every row without sweep() overhead.
 # rep(mu, each = n) lays mu out in column-major order to match X.
 .center_cols <- function(X, mu) {
   n <- nrow(X)
   X - rep(mu, each = n)
-}
-
-# Drop rows containing any non-finite value; report how many were removed.
-.drop_nonfinite_rows <- function(X, na_action = c("error", "omit"),
-                                 what = "X") {
-  na_action <- match.arg(na_action)
-  bad <- !is.finite(X)
-  if (!any(bad)) return(X)
-  if (na_action == "error") {
-    stop(sprintf("%s must contain only finite values.", what))
-  }
-  keep <- rowSums(bad) == 0
-  n_drop <- sum(!keep)
-  if (n_drop > 0L) {
-    warning(sprintf("Dropped %d row(s) of %s containing non-finite values.", n_drop, what))
-  }
-  X[keep, , drop = FALSE]
 }
 
 # Indices of the upper triangle (including diagonal) in column-major order.
@@ -653,7 +618,8 @@
   if (nrow(Sigma) != ncol(Sigma)) stop("Sigma must be a square matrix.")
   if (!is.numeric(Sigma)) stop("Sigma must be numeric.")
   if (any(!is.finite(Sigma))) stop("Sigma must contain only finite values.")
-  if (!isTRUE(all.equal(Sigma, t(Sigma), tolerance = tol))) {
+  if (ncol(Sigma) == 0L) stop("Sigma must be nonempty.")
+  if (max(abs(Sigma - t(Sigma))) > tol * max(abs(Sigma))) {
     stop("Sigma must be symmetric.")
   }
 
@@ -716,18 +682,19 @@
   if (n <= 1L || p <= 1L) return(0)
 
   S <- crossprod(Xc) / n
+  # Both terms in the ratio scale with amplitude to the fourth power.
+  # Normalize before squaring to keep the tolerance independent of units.
+  scale2 <- max(diag(S))
+  if (scale2 <= 0) return(1)
+  S <- S / scale2
   mu <- sum(diag(S)) / p
   target <- diag(mu, p)
   gamma_hat <- sum((S - target) ^ 2)
   if (gamma_hat <= .Machine$double.eps) return(1)
 
-  x2_sum <- rowSums(Xc ^ 2)
-  term1 <- sum(x2_sum ^ 2)
-  XS <- Xc %*% S
-  term2 <- 2 * sum(XS * Xc)
-  term3 <- n * sum(S ^ 2)
-
-  beta_hat <- (term1 - term2 + term3) / (n ^ 2)
+  # sum_i x_i' S x_i = n * sum(S^2) in normalized units.
+  x2_sum <- rowSums(Xc ^ 2) / scale2
+  beta_hat <- (sum(x2_sum ^ 2) - n * sum(S ^ 2)) / (n ^ 2)
   lambda <- beta_hat / gamma_hat
   min(max(lambda, 0), 1)
 }
@@ -741,7 +708,7 @@
   p <- ncol(Xc)
   if (n <= 2L || p <= 1L) return(0)
   sds <- sqrt(colSums(Xc ^ 2) / (n - 1L))
-  if (any(sds <= .Machine$double.eps)) return(1)
+  if (any(sds <= 0)) return(1)
   W <- sweep(Xc, 2L, sds, "/")              # standardized variables
   R <- crossprod(W) / (n - 1L)              # sample correlation matrix
   wbar <- R * ((n - 1L) / n)
@@ -758,10 +725,18 @@
 .lambda_oas <- function(Xc) {
   if (!is.matrix(Xc)) stop("Xc must be a matrix.")
   n <- nrow(Xc)
-  p <- ncol(Xc)
-  if (n <= 1L || p <= 1L) return(0)
+  if (n <= 1L || ncol(Xc) <= 1L) return(0)
+  .lambda_oas_cov(crossprod(Xc) / n, n)
+}
 
-  S <- crossprod(Xc) / n
+# OAS depends only on the sample size and the covariance up to a scalar.
+# The same formula applies to covariance denominators n and n - 1.
+.lambda_oas_cov <- function(S, n) {
+  p <- ncol(S)
+  if (n <= 1L || p <= 1L) return(0)
+  scale2 <- max(diag(S))
+  if (scale2 <= 0) return(1)
+  S <- S / scale2
   mu <- sum(diag(S)) / p
   alpha <- mean(S ^ 2)
 
@@ -793,59 +768,96 @@
   stop(sprintf("%s() requires a '%s' object.", fn, model_class))
 }
 
-# Matrix sqrt for SPD matrix
+# Covariance spectra change with the square of the signal units. Compare
+# eigenvalues within a spectrum, never to a fixed variance in physical units.
+.check_spd_eps <- function(eps) {
+  if (!is.numeric(eps) || length(eps) != 1L || !is.finite(eps) ||
+      eps <= 0 || eps >= 1) {
+    stop("eps must be a finite scalar strictly between 0 and 1.")
+  }
+}
+
+.spd_eigen <- function(S, eps = 1e-12) {
+  .check_spd_eps(eps)
+  ed <- eigen(.symmetrize(S), symmetric = TRUE)
+  if (min(ed$values) <= eps * max(ed$values)) {
+    stop("Matrix must be positive-definite at the requested relative tolerance. Check rank or apply shrinkage.")
+  }
+  ed
+}
+
+# Reuse the same eigenvectors for both square roots and carry channel labels.
+.spectral_matrix <- function(ed, f, labels) {
+  M <- ed$vectors %*% (t(ed$vectors) * f(ed$values))
+  dimnames(M) <- labels
+  .symmetrize(M)
+}
+
 .sqrtm_spd <- function(S, eps = 1e-12) {
-  eig <- eigen(.symmetrize(S), symmetric = TRUE)
-  vals <- pmax(eig$values, eps)
-  eig$vectors %*% diag(sqrt(vals), nrow = length(vals), ncol = length(vals)) %*% t(eig$vectors)
+  .spectral_matrix(.spd_eigen(S, eps), sqrt, dimnames(S))
 }
 
-# Matrix inverse sqrt for SPD matrix
 .invsqrtm_spd <- function(S, eps = 1e-12) {
-  eig <- eigen(.symmetrize(S), symmetric = TRUE)
-  vals <- pmax(eig$values, eps)
-  eig$vectors %*% diag(1 / sqrt(vals), nrow = length(vals), ncol = length(vals)) %*% t(eig$vectors)
+  .spectral_matrix(.spd_eigen(S, eps), function(x) 1 / sqrt(x), dimnames(S))
 }
 
-# Matrix log for SPD matrix
 .logm_spd <- function(S, eps = 1e-12) {
-  eig <- eigen(.symmetrize(S), symmetric = TRUE)
-  vals <- pmax(eig$values, eps)
-  eig$vectors %*% diag(log(vals), nrow = length(vals), ncol = length(vals)) %*% t(eig$vectors)
+  .spectral_matrix(.spd_eigen(S, eps), log, dimnames(S))
 }
 
-# Matrix exponential for symmetric matrix
 .expm_sym <- function(S) {
-  eig <- eigen(.symmetrize(S), symmetric = TRUE)
-  eig$vectors %*% diag(exp(eig$values), nrow = length(eig$values), ncol = length(eig$values)) %*% t(eig$vectors)
+  .spectral_matrix(eigen(.symmetrize(S), symmetric = TRUE), exp, dimnames(S))
 }
 
-# Affine-invariant Riemannian mean of SPD matrices
+.check_mean_controls <- function(tol, max_iter, eps) {
+  .check_spd_eps(eps)
+  if (!is.numeric(tol) || length(tol) != 1L || !is.finite(tol) || tol <= 0) {
+    stop("tol must be a positive finite scalar.")
+  }
+  if (!is.numeric(max_iter) || length(max_iter) != 1L || !is.finite(max_iter) ||
+      max_iter < 1 || max_iter != floor(max_iter) || max_iter > .Machine$integer.max) {
+    stop("max_iter must be a positive integer.")
+  }
+}
+
+# Affine-invariant Riemannian mean. A full step can oscillate for dispersed
+# covariances. Retry from the same point with a shorter step in that case.
 .riemann_mean_spd <- function(C_list, tol = 1e-6, max_iter = 50, eps = 1e-12) {
+  .check_mean_controls(tol, max_iter, eps)
   n <- length(C_list)
-  if (n == 0L) stop("C_list must not be empty.")
-
-  G <- Reduce("+", C_list) / n
-  G <- .symmetrize(G)
-
-  for (iter in seq_len(max_iter)) {
-    # Share eigendecomposition for sqrtm and invsqrtm
-    eig_G <- eigen(.symmetrize(G), symmetric = TRUE)
-    vals_G <- pmax(eig_G$values, eps)
-    G_half <- eig_G$vectors %*% diag(sqrt(vals_G), nrow = length(vals_G)) %*% t(eig_G$vectors)
-    G_inv_half <- eig_G$vectors %*% diag(1 / sqrt(vals_G), nrow = length(vals_G)) %*% t(eig_G$vectors)
-
+  if (!n) stop("C_list must not be empty.")
+  evaluate <- function(G) {
+    ed <- .spd_eigen(G, eps)
+    R <- .spectral_matrix(ed, function(x) 1 / sqrt(x), dimnames(G))
     delta <- matrix(0, nrow(G), ncol(G))
-    for (C in C_list) {
-      tmp <- G_inv_half %*% C %*% G_inv_half
-      delta <- delta + .logm_spd(tmp, eps = eps)
-    }
+    for (C in C_list) delta <- delta + .logm_spd(R %*% C %*% R, eps)
     delta <- delta / n
-    crit <- norm(delta, type = "F")
-    G <- G_half %*% .expm_sym(delta) %*% G_half
-    G <- .symmetrize(G)
-
-    if (crit < tol) break
+    list(half = .spectral_matrix(ed, sqrt, dimnames(G)),
+         delta = delta, residual = norm(delta, type = "F"))
+  }
+  G <- .symmetrize(Reduce("+", C_list) / n)
+  state <- evaluate(G)
+  step <- 1
+  for (iter in seq_len(max_iter)) {
+    if (state$residual <= tol) return(G)
+    repeat {
+      candidate <- .symmetrize(state$half %*% .expm_sym(step * state$delta) %*% state$half)
+      updated <- evaluate(candidate)
+      if (updated$residual <= tol ||
+          updated$residual <= (1 - 0.1 * step) * state$residual) break
+      step <- step / 2
+      if (step < 2^-20) {
+        warning(sprintf("Riemannian mean did not converge at iteration %d (residual %g).",
+                        iter, state$residual), call. = FALSE)
+        return(G)
+      }
+    }
+    G <- candidate
+    state <- updated
+  }
+  if (state$residual > tol) {
+    warning(sprintf("Riemannian mean did not converge after %d iterations (residual %g, tol %g).",
+                    max_iter, state$residual, tol), call. = FALSE)
   }
   G
 }
@@ -853,13 +865,13 @@
 #' Check Condition Number of Data Matrix
 #'
 #' Computes the condition number of the sample covariance matrix of
-#' \code{X}, defined as the ratio of the largest to smallest positive
+#' \code{X}, defined as the ratio of the largest to smallest
 #' eigenvalue. High values indicate ill-conditioning.
 #'
 #' @param X Numeric matrix with at least 2 rows and 2 columns.
 #'
 #' @return The condition number (a single positive numeric value, or
-#'   \code{Inf} if no positive eigenvalues exist).
+#'   \code{Inf} for a numerically rank-deficient covariance).
 #'
 #' @seealso \code{\link{whiten_model}}, \code{\link{check_whitening}}
 #'
@@ -875,7 +887,6 @@ check_condition <- function(X) {
   if (nrow(X) < 2L) stop("X must have at least 2 rows.")
   if (ncol(X) < 2L) stop("X must have at least 2 columns.")
   ev <- eigen(cov(X), symmetric = TRUE, only.values = TRUE)$values
-  ev <- ev[ev > 0]
-  if (length(ev) == 0L) return(Inf)
+  if (max(ev) <= 0 || min(ev) <= max(ev) * .PD_REL_TOL) return(Inf)
   max(ev) / min(ev)
 }

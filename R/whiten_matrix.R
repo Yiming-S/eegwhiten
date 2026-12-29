@@ -2,6 +2,26 @@
 # Convenience wrappers for single-matrix and batch whitening
 ############################################################
 
+# Keep indices in the original row space so labels and weights stay aligned.
+.prepare_whiten_rows <- function(X, sample_weight, na_action) {
+  if (!is.matrix(X)) stop("X must be a matrix.")
+  if (!is.numeric(X)) stop("X must be a numeric matrix.")
+  if (!is.null(sample_weight) &&
+      (!is.numeric(sample_weight) || length(sample_weight) != nrow(X))) {
+    stop("sample_weight must be a numeric vector with length nrow(X).")
+  }
+  kept <- seq_len(nrow(X))
+  bad <- !is.finite(X)
+  if (any(bad)) {
+    if (na_action == "error") stop("X must contain only finite values.")
+    kept <- which(rowSums(bad) == 0L)
+    warning(sprintf("Dropped %d row(s) of X containing non-finite values.", nrow(X) - length(kept)))
+    X <- X[kept, , drop = FALSE]
+    if (!is.null(sample_weight)) sample_weight <- sample_weight[kept]
+  }
+  list(X = X, weights = sample_weight, kept_rows = kept)
+}
+
 #' One-shot whitening for a single EEG matrix
 #'
 #' Convenience wrapper around \code{whiten_model()} that fits
@@ -42,6 +62,7 @@
 #'
 #' @return A list with components:
 #'   \item{Z}{Whitened data matrix.}
+#'   \item{kept_rows}{Indices in the original input corresponding to rows of Z.}
 #'   \item{W}{Whitening matrix.}
 #'   \item{center}{Centering vector used.}
 #'   \item{method}{Method name.}
@@ -88,21 +109,6 @@ whiten_matrix <- function(X, center = TRUE,
   cov_estimator <- match.arg(cov_estimator)
   eig_method <- match.arg(eig_method)
 
-  # na_action handling: fit and transform must use the same rows. Drop
-  # non-finite rows up front so predict() below sees finite data.
-  if (na_action == "omit" && any(!is.finite(X))) {
-    keep <- rowSums(!is.finite(X)) == 0
-    n_drop <- sum(!keep)
-    if (!is.null(sample_weight) && is.numeric(sample_weight) &&
-        length(sample_weight) == nrow(X)) {
-      sample_weight <- sample_weight[keep]
-    }
-    X <- X[keep, , drop = FALSE]
-    if (n_drop > 0L) {
-      warning(sprintf("Dropped %d row(s) of X containing non-finite values.", n_drop))
-    }
-  }
-
   model <- whiten_model(
     X,
     center = center,
@@ -122,10 +128,12 @@ whiten_matrix <- function(X, center = TRUE,
     fast = fast,
     sign_reference = sign_reference
   )
-  Z     <- stats::predict(model, X)
+  if (length(model$kept_rows) < nrow(X)) X <- X[model$kept_rows, , drop = FALSE]
+  Z <- stats::predict(model, X)
   
   list(
     Z      = Z,
+    kept_rows = model$kept_rows,
     W      = model$W,
     center = model$center,
     method = model$method,
@@ -285,7 +293,7 @@ whiten_batch <- function(X_list, center = TRUE,
         stop("When sample_weight is a list, it must have the same length as X_list.")
       }
       for (i in seq_len(n_list)) {
-        out[[i]] <- .validate_sample_weight(w_arg[[i]], nrow(mats[[i]]), allow_null = TRUE)
+        out[i] <- list(.validate_sample_weight(w_arg[[i]], nrow(mats[[i]]), allow_null = TRUE))
       }
       return(out)
     }
@@ -317,10 +325,11 @@ whiten_batch <- function(X_list, center = TRUE,
     }
     lam <- if (is.character(lambda)) 0 else lambda
     out <- apply_list(X_list, function(X) {
-      X <- .drop_nonfinite_rows(X, na_action = na_action, what = "X")
-      rc <- recenter(X, reference = NULL, center = center, lambda = lam)
+      input <- .prepare_whiten_rows(X, NULL, na_action)
+      rc <- recenter(input$X, reference = NULL, center = center, lambda = lam)
       list(
         Z = rc$Z,
+        kept_rows = input$kept_rows,
         W = rc$W,
         center = rc$center,
         method = "recenter",
@@ -353,6 +362,7 @@ whiten_batch <- function(X_list, center = TRUE,
       Z <- ea$aligned[[i]]
       list(
         Z = Z,
+        kept_rows = seq_len(nrow(Z)),
         W = ea$W,
         center = if (ea$input_type == "raw") ea$centers[[i]] else NULL,
         method = "EA",
@@ -372,27 +382,8 @@ whiten_batch <- function(X_list, center = TRUE,
   }
   
   if (mode == "shared_model") {
-    # Clean each matrix once (na_action = "omit") so the fit and the transform
-    # use the same surviving rows and the first matrix is not warned twice.
-    fit_w <- weight_list[[1L]]
-    X_clean <- X_list
-    if (na_action == "omit") {
-      for (i in seq_along(X_list)) {
-        Xi <- X_list[[i]]
-        if (any(!is.finite(Xi))) {
-          keep <- rowSums(!is.finite(Xi)) == 0
-          nd <- sum(!keep)
-          if (i == 1L && !is.null(fit_w)) fit_w <- fit_w[keep]
-          X_clean[[i]] <- Xi[keep, , drop = FALSE]
-          if (nd > 0L) {
-            warning(sprintf("Dropped %d row(s) of X containing non-finite values.", nd))
-          }
-        }
-      }
-    }
-
     model <- whiten_model(
-      X_clean[[1]],
+      X_list[[1L]],
       center = center,
       method = method,
       n_comp = n_comp,
@@ -401,7 +392,7 @@ whiten_batch <- function(X_list, center = TRUE,
       lambda_method = lambda_method,
       shrink_target = shrink_target,
       na_action = na_action,
-      sample_weight = fit_w,
+      sample_weight = weight_list[[1L]],
       cov_estimator = cov_estimator,
       tyler_tol = tyler_tol,
       tyler_max_iter = tyler_max_iter,
@@ -411,10 +402,20 @@ whiten_batch <- function(X_list, center = TRUE,
       sign_reference = sign_reference
     )
 
-    out <- apply_list(X_clean, function(X) {
+    out <- apply_list(seq_along(X_list), function(i) {
+      X <- X_list[[i]]
+      if (i == 1L) {
+        kept <- model$kept_rows
+        if (length(kept) < nrow(X)) X <- X[kept, , drop = FALSE]
+      } else {
+        input <- .prepare_whiten_rows(X, NULL, na_action)
+        kept <- input$kept_rows
+        X <- input$X
+      }
       Z <- stats::predict(model, X)
       list(
         Z      = Z,
+        kept_rows = kept,
         W      = model$W,
         center = model$center,
         method = model$method,
@@ -427,6 +428,7 @@ whiten_batch <- function(X_list, center = TRUE,
       )
     })
     
+    names(out) <- names(X_list)
     attr(out, "shared_model") <- TRUE
     attr(out, "model") <- model
     return(out)

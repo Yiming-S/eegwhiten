@@ -16,7 +16,7 @@ whiten_fit(
 )
 }
 \arguments{
-\item{Sigma}{Symmetric positive-definite covariance matrix.}
+\item{Sigma}{Symmetric positive-semidefinite covariance matrix.}
 
 \item{method}{Whitening method.
 Underscore aliases \code{"ZCA_cor"} and \code{"PCA_cor"} are also accepted.}
@@ -44,9 +44,9 @@ sign orientation in \code{"PCA"}, \code{"PCA-cor"}, and \code{"SVD"}.}
 Whitening matrix \code{W}.
 }
 \description{
-Compute a whitening matrix \code{W} from a symmetric
-positive-definite covariance matrix using one of the
-implemented methods.
+Compute a whitening matrix \code{W} from a covariance matrix.
+For a rank-deficient covariance, use positive shrinkage or request
+a reduction with PCA, PCA-cor or SVD to retain only positive directions.
 }
 \examples{
 set.seed(1)

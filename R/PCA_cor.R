@@ -25,6 +25,9 @@
 #' @param fast Logical; if \code{TRUE}, use faster iterative eigensolver
 #'   settings when available.
 #'
+#' @param precomp Optional precomputed eigendecomposition of the correlation
+#'   matrix for internal reuse.
+#'
 #' @return A list with some of the elements:
 #'   \item{W}{Whitening matrix based on the correlation structure.}
 #'   \item{Phi}{Factor loadings in the original space.}
@@ -45,7 +48,8 @@ PCA_cor <- function(Sigma,
                     PhiPsi = TRUE,
                     return_decomp = FALSE,
                     eig_method = c("auto", "base", "rspectra"),
-                    fast = FALSE) {
+                    fast = FALSE,
+                    precomp = NULL) {
   if (!isTRUE(attr(Sigma, ".checked_spd"))) {
     # Positive-definiteness of the correlation matrix is verified below via its
     # eigenvalues, so only require symmetry/finiteness of the covariance here.
@@ -71,7 +75,7 @@ PCA_cor <- function(Sigma,
   } else {
     k <- d
   }
-  dec <- .eigen_spd(R, k = k, method = eig_method, fast = fast)
+  dec <- .eigen_spd(R, k = k, method = eig_method, fast = fast, precomp = precomp)
   G <- dec$vectors
   theta <- dec$values
   

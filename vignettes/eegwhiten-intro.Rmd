@@ -49,8 +49,9 @@ library(eegwhiten)
 ## Quick start: fit, transform, invert
 
 ```{r quick-start}
-X_train <- matrix(rnorm(300 * 16), 300, 16)
-X_test  <- matrix(rnorm(120 * 16), 120, 16)
+mix <- chol(toeplitz(0.7^(0:15)))
+X_train <- matrix(rnorm(300 * 16), 300, 16) %*% mix
+X_test  <- matrix(rnorm(120 * 16), 120, 16) %*% mix
 colnames(X_train) <- paste0("Ch", 1:16)
 colnames(X_test)  <- colnames(X_train)
 
@@ -67,7 +68,8 @@ dim(X_rec)
 
 ## Diagnostics
 
-After whitening, `cov(Z)` should be close to the identity. `check_whitening()`
+Whitening targets the fitted covariance. Shrinkage and changes between
+training and test data can leave residual covariance. `check_whitening()`
 reports several measures, including a bounded `whiteness` score in `[0, 1]`.
 
 ```{r diagnostics}
@@ -76,7 +78,7 @@ c(diag_mean = d$diag_mean, offdiag_frob = d$offdiag_frob,
   whiteness = d$whiteness, logdet = d$logdet)
 ```
 
-Visually, the strong off-diagonal correlation structure of the input is removed:
+Compare the input correlations and the held-out output covariance.
 
 ```{r vis-before-after, fig.height = 3.2, fig.alt = "Side-by-side heatmaps showing strong input correlation before whitening and an approximately diagonal covariance matrix after whitening."}
 par(mfrow = c(1, 2), mar = c(1, 1, 2.5, 1))
@@ -90,10 +92,20 @@ heat(cov(predict(m, X_test)), "after: cov(Z)")
 |-----------|--------------------------------------|:--------------:|
 | PCA       | Eigen-decomposition based            | Yes            |
 | PCA-cor   | PCA on correlation (scale-invariant) | Yes            |
-| SVD       | Singular value decomposition         | Yes            |
+| SVD       | Same spectral transform as PCA       | Yes            |
 | ZCA       | Zero-phase, closest to original data | No             |
 | ZCA-cor   | ZCA on correlation                   | No             |
 | Cholesky  | Cholesky factorization               | No             |
+
+To whiten average-referenced data without adding variance to the null
+direction, restrict the transform to the positive subspace. Named columns
+are matched to their training order at prediction time.
+
+```{r average-reference}
+X_avg <- X_train - rowMeans(X_train)
+reduced <- whiten_model(X_avg, method = "PCA", var_threshold = 1, lambda = 0)
+reduced$dim_out
+```
 
 ## Regularization and shrinkage targets
 
@@ -188,8 +200,9 @@ ea <- euclidean_alignment(X_list, input = "raw", mean_method = "logeuclid")
 str(ea$aligned, max.level = 1)
 ```
 
-At predict time, `self_center = TRUE` centers test data on its own mean, which
-helps when the test session has drifted relative to training:
+At prediction time, `self_center = TRUE` uses the mean of the entire test
+batch. Use the training mean for single observations. The inverse reads the
+batch mean from the prediction unless you supply `center` explicitly.
 
 ```{r self-center}
 m_tr <- whiten_model(X_list[[1]], method = "ZCA", lambda = 0.1)
@@ -251,11 +264,15 @@ round(gr$values, 3)
 ## Online updates with forgetting
 
 `whiten_model_update()` refreshes a model from summary moments. A `decay < 1`
-down-weights past data to track non-stationary drift in streaming settings.
+down-weights past data. The example fixes the shrinkage intensity because
+forgetting does not re-estimate automatic shrinkage. Unweighted cumulative
+updates can re-estimate OAS. Threshold-based models reselect the number of
+components unless the update uses `keep_n_comp = TRUE`.
 
 ```{r update}
 X_new <- matrix(rnorm(80 * 16), 80, 16)
-m2 <- whiten_model_update(m, X_new, decay = 0.9)
+stream <- whiten_model(X_train, method = "ZCA", lambda = 0.05)
+m2 <- whiten_model_update(stream, X_new, decay = 0.9)
 m2$n_obs
 ```
 

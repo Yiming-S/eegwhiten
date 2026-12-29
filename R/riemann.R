@@ -12,7 +12,8 @@
 #' @param A,B Symmetric positive-definite matrices of the same dimension.
 #' @param metric One of \code{"riemann"} (affine-invariant Riemannian / AIRM),
 #'   \code{"logeuclid"} (log-Euclidean), or \code{"euclid"} (Frobenius).
-#' @param eps Numeric stability floor for eigenvalues.
+#' @param eps Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
+#'   exceed \code{eps} times the largest for spectral transforms.
 #'
 #' @return A non-negative scalar distance.
 #'
@@ -47,8 +48,10 @@ riemann_distance <- function(A, B,
   if (any(!is.finite(A)) || any(!is.finite(B))) {
     stop("A and B must contain only finite values.")
   }
-  A <- .symmetrize(A)
-  B <- .symmetrize(B)
+  .check_spd_eps(eps)
+  pair <- .prepare_covs(list(A, B))
+  A <- pair[[1L]]
+  B <- pair[[2L]]
 
   if (metric == "euclid") {
     return(norm(A - B, type = "F"))
@@ -58,7 +61,7 @@ riemann_distance <- function(A, B,
   }
   Ai2 <- .invsqrtm_spd(A, eps = eps)
   M <- .symmetrize(Ai2 %*% B %*% Ai2)
-  ev <- pmax(eigen(M, symmetric = TRUE, only.values = TRUE)$values, eps)
+  ev <- .spd_eigen(M, eps)$values
   sqrt(sum(log(ev) ^ 2))
 }
 
@@ -75,9 +78,12 @@ riemann_distance <- function(A, B,
 #'   \code{"euclid"}.
 #' @param tol Convergence tolerance for the Riemannian mean.
 #' @param max_iter Maximum iterations for the Riemannian mean.
-#' @param eps Numeric stability floor for eigenvalues.
+#' @param eps Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
+#'   exceed \code{eps} times the largest for spectral transforms.
 #'
-#' @return A \code{[p x p]} SPD matrix.
+#' @return A \code{[p x p]} SPD matrix. Named inputs are matched to the first
+#'   named covariance. The Riemannian solver shortens steps when the tangent
+#'   residual stalls and warns if the requested tolerance is not reached.
 #'
 #' @family riemannian
 #' @seealso \code{\link{riemann_distance}}, \code{\link{barycenter_whitener}},
@@ -94,14 +100,17 @@ spd_mean <- function(covs,
                      metric = c("riemann", "logeuclid", "euclid"),
                      tol = 1e-6, max_iter = 50, eps = 1e-12) {
   metric <- match.arg(metric)
-  cov_list <- .as_cov_list(covs)
-  .check_cov_list(cov_list)
+  .check_mean_controls(tol, max_iter, eps)
+  .mean_covs(.prepare_covs(covs), metric, tol, max_iter, eps)
+}
+
+.mean_covs <- function(cov_list, metric, tol, max_iter, eps) {
   n <- length(cov_list)
 
   M <- switch(
     metric,
     euclid = Reduce("+", cov_list) / n,
-    logeuclid = .expm_sym(Reduce("+", lapply(cov_list, .logm_spd)) / n),
+    logeuclid = .expm_sym(Reduce("+", lapply(cov_list, .logm_spd, eps = eps)) / n),
     riemann = .riemann_mean_spd(cov_list, tol = tol, max_iter = max_iter, eps = eps)
   )
   .symmetrize(M)
@@ -121,7 +130,8 @@ spd_mean <- function(covs,
 #' @param metric Geometry of the barycenter; one of \code{"riemann"},
 #'   \code{"logeuclid"}, or \code{"euclid"}.
 #' @param tol,max_iter Convergence controls for the Riemannian mean.
-#' @param eps Numeric stability floor for eigenvalues.
+#' @param eps Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
+#'   exceed \code{eps} times the largest for spectral transforms.
 #'
 #' @return An \code{ea_model} object (see \code{\link{euclidean_alignment}})
 #'   with the whitening matrix \code{W} and reference covariance \code{M}; apply

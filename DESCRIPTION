@@ -16,7 +16,7 @@ Description:
     recentering), Riemannian tangent-space mapping of covariance
     matrices, and generalized-eigenvalue ("relative") whitening.
 License: MIT + file LICENSE
-URL: https://github.com/Yiming-S/eegwhiten, https://yiming-s.github.io/eegwhiten/
+URL: https://github.com/Yiming-S/eegwhiten
 BugReports: https://github.com/Yiming-S/eegwhiten/issues
 Encoding: UTF-8
 Depends: R (>= 3.6.0)

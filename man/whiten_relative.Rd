@@ -17,7 +17,8 @@ to the identity.}
 \item{n_comp}{Optional integer; number of leading components (largest
 variance ratios) to keep. If \code{NULL}, all \code{p} are returned.}
 
-\item{eps}{Numeric stability floor for eigenvalues.}
+\item{eps}{Relative tolerance in \code{(0, 1)}. The smallest eigenvalue must
+exceed \code{eps} times the largest for spectral transforms.}
 }
 \value{
 A list with:

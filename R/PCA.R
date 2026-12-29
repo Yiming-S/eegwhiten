@@ -53,7 +53,7 @@ PCA <- function(Sigma,
   }
   
   v <- diag(Sigma)
-  if (any(v <= 0)) {
+  if (PhiPsi && any(v <= 0)) {
     stop("Diagonal elements of Sigma must be positive.")
   }
   

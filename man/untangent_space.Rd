@@ -4,7 +4,7 @@
 \alias{untangent_space}
 \title{Map tangent-space vectors back to SPD covariance matrices}
 \usage{
-untangent_space(V, ref = NULL)
+untangent_space(V, ref = NULL, eps = NULL)
 }
 \arguments{
 \item{V}{A numeric matrix \code{[n x p(p+1)/2]} of tangent-space features, or
@@ -13,6 +13,9 @@ in \code{attr(V, "reference")} (as returned by \code{tangent_space}) is
 used.}
 
 \item{ref}{Optional reference SPD matrix \code{[p x p]}.}
+
+\item{eps}{Relative tolerance for the reference spectrum. By default,
+reuse the tolerance of \code{V}, falling back to \code{1e-12}.}
 }
 \value{
 A list of \code{[p x p]} SPD matrices.

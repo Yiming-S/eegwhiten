@@ -45,12 +45,18 @@ test_that("whiten_batch supports shared model mode", {
     method = "PCA",
     n_comp = 3,
     lambda = 0.05,
-    shared_model = TRUE
+    mode = "shared_model"
   )
 
   expect_true(isTRUE(attr(shared, "shared_model")))
   expect_equal(dim(shared[[1]]$W), dim(shared[[2]]$W))
   expect_equal(shared[[1]]$W, shared[[2]]$W)
+  expect_warning(
+    legacy <- whiten_batch(list(X1, X2), method = "PCA", n_comp = 3,
+                           lambda = 0.05, shared_model = TRUE),
+    "deprecated"
+  )
+  expect_equal(legacy[[2]]$Z, shared[[2]]$Z)
   expect_equal(ncol(shared[[1]]$Z), 3)
   expect_equal(ncol(shared[[2]]$Z), 3)
 

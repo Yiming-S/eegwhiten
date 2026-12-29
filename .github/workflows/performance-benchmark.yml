@@ -24,20 +24,22 @@ jobs:
 
       - name: Install dependencies
         run: |
-          Rscript -e 'install.packages(c("testthat", "RSpectra"), repos = "https://cloud.r-project.org")'
+          Rscript -e 'install.packages(c("testthat", "RSpectra", "robustbase"), repos = "https://cloud.r-project.org")'
 
       - name: Install package
         run: R CMD INSTALL .
 
       - name: Run tests
-        run: Rscript -e 'testthat::test_dir("tests/testthat")'
+        run: Rscript -e 'library(eegwhiten); testthat::test_dir("tests/testthat")'
 
       - name: Run performance benchmarks
-        run: Rscript inst/bench/perf_regression.R --output out/perf-metrics.csv
+        run: |
+          Rscript inst/bench/perf_regression.R --output out/perf-metrics.csv
+          Rscript inst/bench/tuning_regression.R out/tuning-metrics.csv
 
       - name: Upload benchmark artifact
         uses: actions/upload-artifact@v4
         with:
           name: perf-metrics
-          path: out/perf-metrics.csv
+          path: out/*-metrics.csv
 

@@ -49,69 +49,20 @@ SVD <- function(Sigma,
                 eig_method = c("auto", "base", "rspectra"),
                 fast = FALSE,
                 precomp = NULL) {
-  if (!isTRUE(attr(Sigma, ".checked_spd"))) {
-    .check_symmetric_pd(Sigma, require_pd = TRUE)
-  }
-  eig_method <- match.arg(eig_method)
-  if (!is.logical(fast) || length(fast) != 1L || is.na(fast)) {
-    stop("fast must be TRUE or FALSE.")
-  }
-  
-  v <- diag(Sigma)
-  if (any(v <= 0)) stop("Diagonal elements of Sigma must be positive.")
-  
-  # --- Dimensionality Reduction ---
-  d_full <- ncol(Sigma)
-  if (!is.null(n_comp)) {
-    if (n_comp < 1 || n_comp > d_full) stop("n_comp out of range.")
-    k <- n_comp
-  } else {
-    k <- d_full
-  }
-  dec <- .eigen_spd(Sigma, k = k, method = eig_method, fast = fast, precomp = precomp)
-  U <- dec$vectors
-  D <- dec$values
-  
-  if (any(D <= 0)) stop("Sigma must be positive-definite.")
-  
-  U <- .fix_component_sign(U, sign_ref = sign_ref)
-  
-  result <- list()
-  
+  # For a symmetric positive covariance, the singular directions and values
+  # are its eigenvectors and eigenvalues. Preserve the SVD labels and API.
+  result <- PCA(Sigma, n_comp = n_comp, sign_ref = sign_ref, returnW = returnW,
+                PhiPsi = PhiPsi, return_decomp = return_decomp,
+                eig_method = match.arg(eig_method), fast = fast, precomp = precomp)
   if (returnW) {
-    # W: [k x d]
-    # W = D^-1/2 * U^T
-    W <- sweep(t(U), 1L, 1 / sqrt(D), "*")
-    
-    result$W <- .set_matrix_attr(
-      W,
-      row_names = paste0("SV", seq_len(k)),
-      col_names = colnames(Sigma),
-      method    = "SVD"
-    )
+    rownames(result$W) <- paste0("SV", seq_len(nrow(result$W)))
+    attr(result$W, "method") <- "SVD"
   }
-  
   if (PhiPsi) {
-    # Phi: U * D^1/2
-    Phi <- sweep(U, 2L, sqrt(D), "*")
-    
-    # Psi: V^-1/2 * Phi
-    Psi <- sweep(Phi, 1L, 1 / sqrt(v), "*")
-    
-    row_names <- colnames(Sigma)
-    col_names <- paste0("SV", seq_len(k))
-    
-    result$Phi <- .set_matrix_attr(Phi, row_names, col_names, "SVD")
-    result$Psi <- .set_matrix_attr(Psi, row_names, col_names, "SVD")
+    for (nm in c("Phi", "Psi")) {
+      colnames(result[[nm]]) <- paste0("SV", seq_len(ncol(result[[nm]])))
+      attr(result[[nm]], "method") <- "SVD"
+    }
   }
-
-  if (return_decomp) {
-    result$decomp <- list(
-      U = U,
-      D = D,
-      inv_tW = sweep(t(U), 1L, sqrt(D), "*")
-    )
-  }
-  
   result
 }
