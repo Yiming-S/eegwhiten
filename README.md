@@ -18,19 +18,29 @@
 [Citation](#citation) ·
 [Project Overview](https://yimings.com.cn/portfolio/2024-r-package-eegwhiten/)
 
-Whitening transforms for EEG and multichannel signals using a model-based API:
-fit a whitening model once on training data, then apply the same transform to
-validation/test data. Rows are trials, epochs, or samples; columns are channels
-or features.
+**eegwhiten** is an R package for EEG whitening and covariance alignment
+across recording sessions and participants. It supports PCA, ZCA, PCA-cor,
+ZCA-cor, SVD and Cholesky whitening, robust covariance estimation and
+Riemannian tangent-space features.
 
-Core capabilities:
+## Which transform should I use?
 
-- Reusable whitening models with inverse transforms and diagnostics.
-- Six transforms: `PCA`, `PCA-cor`, `ZCA`, `ZCA-cor`, `SVD`, and `Cholesky`.
-- Shrinkage, robust covariance estimators, dimensionality reduction, tuning, and
-  reporting.
-- Cross-session tools: Euclidean alignment, per-domain recentering, Riemannian
-  tangent-space mapping, and relative/generalized-eigenvalue whitening.
+- **How do I whiten EEG data without fitting on the test session?**
+  Fit `whiten_model()` on the training sessions and call `predict()` on the
+  held-out session. Use one row per sample or trial and one column per channel
+  or feature. See the [R example](#quick-start).
+- **Why is my EEG covariance matrix rank deficient after average referencing?**
+  Subtracting the mean across channels makes their sum zero at each time point.
+  Use `fit_cov_subspace()` on the training covariances and project new trials
+  into the [same subspace](#average-referencing-and-distant-trials).
+- **When should I use Euclidean alignment?**
+  Use `euclidean_alignment()` to estimate one shared reference from a set of
+  trial covariance matrices. To [align each session separately](#cross-session-recentering-per-domain-alignment),
+  use `recenter()` on each session.
+
+To compare domain adaptation methods on EEG feature matrices, see
+[DA4BCI for R](https://yiming-s.github.io/DA4BCI/) and
+[DA4BCI for Python](https://github.com/Yiming-S/DA4BCI-Python).
 
 ## Installation
 

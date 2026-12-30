@@ -1,5 +1,11 @@
 url: https://yiming-s.github.io/eegwhiten/
 
+home:
+  title: EEG whitening and covariance alignment in R
+  description: >-
+    Fit PCA or ZCA whitening on training EEG data and apply it to new sessions.
+    Compare covariance estimators and extract Riemannian tangent-space features in R.
+
 template:
   bootstrap: 5
   includes:
