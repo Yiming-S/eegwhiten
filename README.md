@@ -40,7 +40,7 @@ Riemannian tangent-space features.
 
 To compare domain adaptation methods on EEG feature matrices, see
 [DA4BCI for R](https://yiming-s.github.io/DA4BCI/) and
-[DA4BCI for Python](https://github.com/Yiming-S/DA4BCI-Python).
+[DA4BCI for Python](https://yiming-s.github.io/DA4BCI-Python/).
 
 ## Installation
 

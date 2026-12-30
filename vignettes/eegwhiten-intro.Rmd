@@ -1,8 +1,11 @@
 ---
-title: "Introduction to eegwhiten"
+title: "EEG whitening in R for cross-session analysis"
+description: >-
+  Learn how to fit an EEG whitening model in R, apply it to a held-out session,
+  check the resulting covariance and align trials across recording sessions.
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Introduction to eegwhiten}
+  %\VignetteIndexEntry{EEG whitening in R for cross-session analysis}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
