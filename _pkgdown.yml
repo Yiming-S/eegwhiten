@@ -9,12 +9,15 @@ authors:
 
 navbar:
   structure:
-    left: [reference, intro, news, project]
+    left: [reference, intro, news, citation, project]
     right: [search, github, lightswitch]
   components:
     intro:
       text: Get started
       href: articles/eegwhiten-intro.html
+    citation:
+      text: Cite
+      href: authors.html#citation
     project:
       text: Project
       href: https://yimings.com.cn/portfolio/2024-r-package-eegwhiten/

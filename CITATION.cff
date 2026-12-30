@@ -1,5 +1,5 @@
 cff-version: 1.2.0
-message: "If you use this software, please cite it using the metadata below."
+message: "If you used eegwhiten 1.1.0, please cite this archived software release."
 type: software
 title: "eegwhiten"
 abstract: "A focused R library of covariance whitening and covariance-alignment transforms with a fit/transform model API for EEG and multichannel data."
@@ -9,6 +9,8 @@ authors:
     email: "sym0574@gmail.com"
     orcid: "https://orcid.org/0009-0004-6282-3755"
 version: "1.1.0"
+date-released: "2026-12-30"
+doi: "10.5281/zenodo.25778249"
 repository-code: "https://github.com/Yiming-S/eegwhiten"
 url: "https://github.com/Yiming-S/eegwhiten"
 license: MIT

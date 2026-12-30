@@ -9,11 +9,13 @@
 [![Codecov test coverage](https://codecov.io/gh/Yiming-S/eegwhiten/graph/badge.svg)](https://app.codecov.io/gh/Yiming-S/eegwhiten)
 [![Lifecycle: stable](https://img.shields.io/badge/lifecycle-stable-brightgreen.svg)](https://lifecycle.r-lib.org/articles/stages.html#stable)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![DOI](https://zenodo.org/badge/DOI/10.5281/zenodo.25778248.svg)](https://doi.org/10.5281/zenodo.25778248)
 <!-- badges: end -->
 
 [Documentation](https://yiming-s.github.io/eegwhiten/) ·
 [Tutorial](https://yiming-s.github.io/eegwhiten/articles/eegwhiten-intro.html) ·
 [Function Reference](https://yiming-s.github.io/eegwhiten/reference/) ·
+[Citation](#citation) ·
 [Project Overview](https://yimings.com.cn/portfolio/2024-r-package-eegwhiten/)
 
 Whitening transforms for EEG and multichannel signals using a model-based API:
@@ -562,6 +564,16 @@ measures interoperability. The script reports balanced accuracy separately.
 - With `eig_method = "auto"`, only partial eigendecompositions check for
   `RSpectra`. Use `eig_method = "base"` to select R's built-in solver.
 - For train/test workflows, avoid fitting whitening independently on train and test matrices.
+
+## Citation
+
+If you used eegwhiten 1.1.0, cite the archived version.
+
+> Shen, Y. (2026). *eegwhiten* (Version v1.1.0) [Computer software]. Zenodo.
+> [https://doi.org/10.5281/zenodo.25778249](https://doi.org/10.5281/zenodo.25778249)
+
+Run `citation("eegwhiten")` in R for the citation and BibTeX entry.
+The [all-versions DOI](https://doi.org/10.5281/zenodo.25778248) links to the latest release.
 
 ## License
 

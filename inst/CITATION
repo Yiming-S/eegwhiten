@@ -2,9 +2,11 @@ citHeader("To cite eegwhiten in publications, please use:")
 
 bibentry(
   bibtype = "Manual",
-  title   = "{eegwhiten}: Whitening Transforms for EEG Covariance Matrices",
-  author  = person("Yiming", "Shen"),
+  title   = "{eegwhiten}",
+  author  = person("Yiming", "Shen", comment = c(ORCID = "0009-0004-6282-3755")),
   year    = "2026",
+  organization = "Zenodo",
   note    = paste("R package version", meta$Version),
+  doi     = "10.5281/zenodo.25778249",
   url     = "https://github.com/Yiming-S/eegwhiten"
 )
