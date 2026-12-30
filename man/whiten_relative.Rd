@@ -41,6 +41,9 @@ eigendecomposition \code{R Sigma R = V Gamma V^T}, the filters are
 \code{W = V^T R}. They satisfy \code{W reference W^T = I} (reference is
 whitened) and \code{W Sigma W^T = Gamma} (target is diagonal), with the
 diagonal \code{Gamma} giving the per-component variance ratio.
+For a poorly conditioned relative spectrum the calculation uses the
+singular values of \code{chol(Sigma) \%*\% R} to resolve small ratios
+without subtracting nearly equal quantities in the eigendecomposition.
 }
 \examples{
 set.seed(1)
@@ -59,7 +62,7 @@ IEEE Signal Processing Magazine.
 \seealso{
 \code{\link{whiten_model}}, \code{\link{euclidean_alignment}}
 
-Other alignment: 
+Other alignment:
 \code{\link{barycenter_whitener}()},
 \code{\link{euclidean_alignment}()},
 \code{\link{recenter}()}

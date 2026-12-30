@@ -46,7 +46,14 @@ Currently supports models fitted with
 \code{cov_estimator = "empirical"}.
 }
 \details{
-Unweighted cumulative updates recompute automatic OAS shrinkage.
+Centered models store the weighted scatter matrix before shrinkage
+  in \code{stat_scatter}. Updates combine the two within-batch scatters
+  with the between-batch change in means. This avoids subtracting large
+  raw moments when a recording has a large offset. Older models derive
+  their initial scatter once from the saved raw moments. Refit from the
+  original observations to recover precision lost in an older fit.
+
+  Unweighted cumulative updates recompute automatic OAS shrinkage.
   Ledoit-Wolf and Schaefer-Strimmer require information beyond the stored
   second moments. For these estimators, or after using weights or forgetting,
   an automatic fit retains its last shrinkage intensity. The first such

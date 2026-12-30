@@ -247,5 +247,5 @@ barycenter_whitener <- function(covs,
     class = "ea_model"
   )
   model$trimming <- fit$trimming
-  model
+  .ew_stamp(model)
 }

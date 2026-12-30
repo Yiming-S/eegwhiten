@@ -83,6 +83,23 @@ c(diag_mean = d$diag_mean, offdiag_frob = d$offdiag_frob,
   whiteness = d$whiteness, rank = d$rank, logdet = d$logdet)
 ```
 
+Use `diagnose_whitening()` to separate numerical error on the fitted
+covariance from the effects of shrinkage and a new recording. The first
+quantity below should be near zero. Compare the next two to see how much
+the transformed empirical covariance changes on the test set.
+
+```{r fit-diagnostics}
+quality <- diagnose_whitening(m, X_test)
+c(reference_error = quality$reference$cov_dev_frob,
+  training_error = quality$training$cov_dev_frob,
+  test_error = quality$observed$cov_dev_frob,
+  reconstruction_rmse = quality$observed$reconstruction_rmse)
+```
+
+Reconstruction error includes the loss from discarded components.
+For robust fits, the empirical training covariance is unavailable.
+Use `observed$reference_distance` to compare with the fitted covariance.
+
 Compare the input correlations and the held-out output covariance.
 
 ```{r vis-before-after, fig.height = 3.2, fig.alt = "Side-by-side heatmaps showing strong input correlation before whitening and an approximately diagonal covariance matrix after whitening."}
@@ -112,6 +129,27 @@ X_avg <- X_train - rowMeans(X_train)
 reduced <- whiten_model(X_avg, method = "PCA", var_threshold = 1, lambda = 0)
 reduced$dim_out
 ```
+
+### Compare two calibrations
+
+Two fits can span similar subspaces even when individual components
+change sign or order. Split the training data to illustrate the comparison.
+The component matching maximizes the sum of absolute dot products. An
+eigenvalue gap of at most 1% triggers the default near-tie flag. Inspect
+principal angles to assess the two retained subspaces independently of
+the matching. Neither fit is changed by this comparison.
+
+```{r compare-calibrations}
+first <- whiten_model(X_train[1:150, ], method = "PCA", n_comp = 6, lambda = 0)
+second <- whiten_model(X_train[151:300, ], method = "PCA", n_comp = 6, lambda = 0)
+comparison <- diagnose_components(first, second)
+comparison$matches
+comparison$principal_angles_deg
+```
+
+Use `sign_reference = first$U` to orient corresponding columns during
+fitting. This can reverse a sign but cannot undo a rotation or a swap.
+For a fixed classifier, keep the training transform for the test set.
 
 ## Regularization and shrinkage targets
 
@@ -317,6 +355,20 @@ covs_rec <- untangent_space(V)   # inverse map
 max(abs(covs_rec[[1]] - covs[[1]]))
 ```
 
+### Reuse a training reference
+
+Fit a separate tangent model inside each training fold. The fitted model
+stores both matrix factors and the ordering of upper-triangular entries.
+It can invert a selected row even when subsetting drops matrix attributes.
+Keep the feature columns in the order returned by `predict()`.
+
+```{r fitted-tangent}
+map <- fit_tangent_space(covs[1:30])
+held_out <- predict(map, covs[31:40])
+restored <- inverse_tangent(map, held_out[1, , drop = FALSE])
+stopifnot(max(abs(restored[[1]] - covs[[31]])) < 1e-9)
+```
+
 ### Exchanging tangent features with pyRiemann
 
 For centered empirical covariances, `convention = "pyriemann"` uses the
@@ -429,6 +481,13 @@ down-weights past data. The example fixes the shrinkage intensity because
 forgetting does not re-estimate automatic shrinkage. Unweighted cumulative
 updates can re-estimate OAS. Threshold-based models reselect the number of
 components unless the update uses `keep_n_comp = TRUE`.
+
+Centered empirical fits store the within-batch scatter and combine it
+with a correction for the difference between batch means. This avoids
+loss of precision on channels with large offsets. Saved models without
+a format marker can still be updated from their original sums. Refit
+from raw data if the original sums already lost precision. Keep a copy
+of each model needed to invert earlier predictions.
 
 ```{r update}
 X_new <- matrix(rnorm(80 * 16), 80, 16)

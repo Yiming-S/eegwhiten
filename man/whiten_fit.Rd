@@ -32,13 +32,21 @@ threshold used to choose \code{n_comp} automatically for
 \code{Sigma} toward a scaled identity target before whitening.}
 
 \item{eig_method}{Eigen solver backend; one of \code{"auto"},
-\code{"base"}, or \code{"rspectra"}.}
+\code{"base"}, or \code{"rspectra"}. Automatic selection considers
+\pkg{RSpectra} for at least 48 variables when retaining at most half
+by count. Small, near-full and numerically borderline problems use
+\code{eigen()}. An explicit \code{"rspectra"} requires the package.}
 
 \item{fast}{Logical; if \code{TRUE}, allow faster approximate settings
 for iterative eigensolvers.}
 
 \item{sign_reference}{Optional reference vectors used for stable component
-sign orientation in \code{"PCA"}, \code{"PCA-cor"}, and \code{"SVD"}.}
+sign orientation in \code{"PCA"}, \code{"PCA-cor"}, and \code{"SVD"}.
+Supply a finite numeric matrix with one row per channel and at least
+one column, such as a previous fit's \code{U}. Rows match by channel
+name when both sides are named, otherwise by position. Columns match
+by position. Missing or orthogonal directions use the largest absolute
+coefficient to determine the sign.}
 }
 \value{
 Whitening matrix \code{W}.

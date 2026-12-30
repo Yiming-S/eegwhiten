@@ -69,7 +69,8 @@ each update, in the original units.
 
 ## Check the result against a batch fit
 
-The model keeps weighted sums and cross-products. Updating these moments
+The model combines centered cross-products and corrects for the change in
+batch means. This preserves precision when channel offsets are large and
 avoids replaying the raw history. Here we keep a copy of the simulated
 data to verify the calculation. After four updates the calibration rows
 have weight `0.5^4`, the first incoming block has weight `0.5^3`, and

@@ -16,11 +16,14 @@ tangent_space(
 )
 }
 \arguments{
-\item{covs}{A list of \code{[p x p]} SPD matrices, or a 3D array
-\code{[n, p, p]}.}
+\item{covs}{A single \code{[p x p]} SPD matrix, a list of such matrices,
+or a 3D array \code{[n, p, p]}.}
 
 \item{ref}{Optional reference SPD matrix \code{[p x p]}. If \code{NULL}, the
-reference is the mean covariance computed with \code{mean_method}.}
+reference is the mean covariance computed with \code{mean_method}.
+Named axes are matched to a named reference. With an unnamed reference,
+each covariance must already be in reference order. Supplying another
+trial in the batch cannot change that order.}
 
 \item{mean_method}{Method for the reference mean when \code{ref = NULL}; one
 of \code{"riemann"} (affine-invariant), \code{"logeuclid"}, or
@@ -78,11 +81,13 @@ brain-computer interface classification by Riemannian geometry. IEEE
 Transactions on Biomedical Engineering.
 }
 \seealso{
-\code{\link{untangent_space}}, \code{\link{epoch_covariances}}
+\code{\link{fit_tangent_space}}, \code{\link{untangent_space}},
+  \code{\link{epoch_covariances}}
 
 Other riemannian:
 \code{\link{epoch_covariances}()},
 \code{\link{fit_cov_subspace}()},
+\code{\link{fit_tangent_space}()},
 \code{\link{riemann_distance}()},
 \code{\link{spd_mean}()},
 \code{\link{untangent_space}()}

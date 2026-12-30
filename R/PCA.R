@@ -13,7 +13,9 @@
 #' @param Sigma Symmetric positive-definite covariance matrix.
 #' @param n_comp Integer; number of components to keep.
 #' @param sign_ref Optional reference vectors used to stabilize component
-#'   signs across runs. Must have compatible dimensions with eigenvectors.
+#'   signs across runs. Supply a finite numeric matrix with one row per
+#'   channel and at least one column. Rows match by name when both sides
+#'   have channel labels. See \code{\link{whiten_model}}.
 #' @param returnW Logical; if TRUE, return the whitening matrix \code{W}.
 #' @param PhiPsi Logical; if TRUE, return factor loadings.
 #' @param return_decomp Logical; if TRUE, return decomposition terms used for
@@ -96,7 +98,7 @@ PCA <- function(Sigma,
   if (any(lambda <= 0)) stop("Non-positive eigenvalues detected in PCA.")
   
   # Fix sign ambiguity with deterministic / reference-driven alignment
-  U <- .fix_component_sign(U, sign_ref = sign_ref)
+  U <- .fix_component_sign(U, sign_ref, colnames(Sigma))
   
   result <- list()
   
@@ -104,7 +106,7 @@ PCA <- function(Sigma,
     # W: [k x d]. 
     # Transforms X (n x d) -> Z (n x k) via Z = X %*% t(W)
     # W = D^-1/2 * U^T
-    W <- sweep(t(U), 1L, 1 / sqrt(lambda), "*")
+    W <- t(U) * (1 / sqrt(lambda))
     
     result$W <- .set_matrix_attr(
       W,
@@ -116,11 +118,11 @@ PCA <- function(Sigma,
   
   if (PhiPsi) {
     # Phi: Loadings in original space [d x k]
-    Phi <- sweep(U, 2L, sqrt(lambda), "*")
+    Phi <- t(t(U) * sqrt(lambda))
     
     # Psi: Standardized loadings [d x k]
     # Psi_ij = Phi_ij / sigma_i
-    Psi <- sweep(Phi, 1L, 1 / sqrt(v), "*")
+    Psi <- Phi * (1 / sqrt(v))
     
     row_names <- colnames(Sigma)
     col_names <- paste0("PC", seq_len(k))
@@ -130,10 +132,12 @@ PCA <- function(Sigma,
   }
 
   if (return_decomp) {
+    inv_tW <- t(U) * sqrt(lambda)
+    rownames(U) <- colnames(Sigma)
     result$decomp <- list(
       U = U,
       D = lambda,
-      inv_tW = sweep(t(U), 1L, sqrt(lambda), "*")
+      inv_tW = inv_tW
     )
   }
   

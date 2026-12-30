@@ -11,10 +11,10 @@
     stop("sample_weight must be a numeric vector with length nrow(X).")
   }
   kept <- seq_len(nrow(X))
-  bad <- !is.finite(X)
-  if (any(bad)) {
+  finite <- is.finite(X)
+  if (!all(finite)) {
     if (na_action == "error") stop("X must contain only finite values.")
-    kept <- which(rowSums(bad) == 0L)
+    kept <- which(rowSums(finite) == ncol(X))
     warning(sprintf("Dropped %d row(s) of X containing non-finite values.", nrow(X) - length(kept)))
     X <- X[kept, , drop = FALSE]
     if (!is.null(sample_weight)) sample_weight <- sample_weight[kept]
@@ -59,6 +59,11 @@
 #'   for iterative eigensolvers.
 #' @param sign_reference Optional reference vectors used for stable component
 #'   sign orientation in \code{"PCA"}, \code{"PCA-cor"}, and \code{"SVD"}.
+#'   Supply a finite numeric matrix with one row per channel and at least
+#'   one column, such as a previous fit's \code{U}. Rows match by channel
+#'   name when both sides are named, otherwise by position. Columns match
+#'   by position. Missing or orthogonal directions use the largest absolute
+#'   coefficient to determine the sign.
 #'
 #' @return A list with components:
 #'   \item{Z}{Whitened data matrix.}
@@ -208,6 +213,11 @@ whiten_matrix <- function(X, center = TRUE,
 #'   for iterative eigensolvers.
 #' @param sign_reference Optional reference vectors used for stable component
 #'   sign orientation in \code{"PCA"}, \code{"PCA-cor"}, and \code{"SVD"}.
+#'   Supply a finite numeric matrix with one row per channel and at least
+#'   one column, such as a previous fit's \code{U}. Rows match by channel
+#'   name when both sides are named, otherwise by position. Columns match
+#'   by position. Missing or orthogonal directions use the largest absolute
+#'   coefficient to determine the sign.
 #' @param shared_model Deprecated logical flag. Use \code{mode = "shared_model"}.
 #' @param mode Batch whitening strategy:
 #'   \code{"independent"} (fit each matrix separately),

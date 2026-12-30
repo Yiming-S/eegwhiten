@@ -48,9 +48,10 @@ tensor computing. International Journal of Computer Vision.
 \seealso{
 \code{\link{spd_mean}}, \code{\link{tangent_space}}
 
-Other riemannian: 
+Other riemannian:
 \code{\link{epoch_covariances}()},
 \code{\link{fit_cov_subspace}()},
+\code{\link{fit_tangent_space}()},
 \code{\link{spd_mean}()},
 \code{\link{tangent_space}()},
 \code{\link{untangent_space}()}

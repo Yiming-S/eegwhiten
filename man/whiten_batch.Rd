@@ -89,7 +89,12 @@ the Tyler iterations. Regularized Tyler uses unit-length directions.}
 for iterative eigensolvers.}
 
 \item{sign_reference}{Optional reference vectors used for stable component
-sign orientation in \code{"PCA"}, \code{"PCA-cor"}, and \code{"SVD"}.}
+sign orientation in \code{"PCA"}, \code{"PCA-cor"}, and \code{"SVD"}.
+Supply a finite numeric matrix with one row per channel and at least
+one column, such as a previous fit's \code{U}. Rows match by channel
+name when both sides are named, otherwise by position. Columns match
+by position. Missing or orthogonal directions use the largest absolute
+coefficient to determine the sign.}
 
 \item{shared_model}{Deprecated logical flag. Use \code{mode = "shared_model"}.}
 

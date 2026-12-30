@@ -83,6 +83,8 @@ test_that("base and full automatic decompositions never probe RSpectra", {
   }
   expect_identical(checks, 0L)
   expect_equal(solve_spd(S, method = "auto", k = 2)$values, 4:3)
+  expect_identical(checks, 0L)
+  expect_equal(solve_spd(diag(1:64), method = "auto", k = 4)$values, 64:61)
   expect_identical(checks, 1L)
   expect_error(solve_spd(S, method = "rspectra"), "requires package 'RSpectra'")
   expect_error(solve_spd(S, method = "rspectra", k = 2), "requires package 'RSpectra'")

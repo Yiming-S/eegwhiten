@@ -42,11 +42,8 @@ ZCA_cor <- function(Sigma,
                     eig_method = c("auto", "base", "rspectra"),
                     fast = FALSE,
                     precomp = NULL) {
-  if (!isTRUE(attr(Sigma, ".checked_spd"))) {
-    # Positive-definiteness of the correlation matrix is verified below via its
-    # eigenvalues, so only require symmetry/finiteness of the covariance here.
-    .check_symmetric_pd(Sigma, require_pd = FALSE)
-  }
+  checked <- isTRUE(attr(Sigma, ".checked_spd"))
+  if (!checked) .check_symmetric_pd(Sigma, require_pd = FALSE, return_eigen = FALSE)
   eig_method <- match.arg(eig_method)
   if (!is.logical(fast) || length(fast) != 1L || is.na(fast)) {
     stop("fast must be TRUE or FALSE.")
@@ -57,10 +54,10 @@ ZCA_cor <- function(Sigma,
     stop("Diagonal elements of Sigma must be positive.")
   }
   
-  R <- stats::cov2cor(Sigma)
+  R <- if (checked) stats::cov2cor(Sigma) else .correlation_target(Sigma)
   dec <- .eigen_spd(R, k = ncol(R), method = eig_method, fast = fast, precomp = precomp)
   theta <- dec$values
-  G <- dec$vectors
+  Gt <- t(dec$vectors)
   
   if (any(theta <= 0)) {
     stop("Correlation matrix R must be positive-definite for ZCA-cor.")
@@ -70,8 +67,8 @@ ZCA_cor <- function(Sigma,
   
   if (returnW) {
     # W: components x original features
-    W <- sweep(G, 2L, 1 / sqrt(theta), "*") %*% t(G)
-    W <- sweep(W, 2L, 1 / sqrt(v), "*")
+    W <- crossprod(Gt * (1 / sqrt(theta)), Gt)
+    W <- t(t(W) * (1 / sqrt(v)))
     result$W <- .set_matrix_attr(
       W,
       row_names = paste0("L", seq_len(ncol(Sigma))),
@@ -80,9 +77,9 @@ ZCA_cor <- function(Sigma,
     )
   }
   
+  if (PhiPsi || return_decomp) Psi <- crossprod(Gt * sqrt(theta), Gt)
   if (PhiPsi) {
-    Psi <- sweep(G, 2L, sqrt(theta), "*") %*% t(G)
-    Phi <- sweep(Psi, 1L, sqrt(v), "*")
+    Phi <- Psi * sqrt(v)
     
     row_names <- colnames(Sigma)
     col_names <- paste0("L", seq_len(ncol(Sigma)))
@@ -92,10 +89,9 @@ ZCA_cor <- function(Sigma,
   }
 
   if (return_decomp) {
-    inv_tW <- sweep(G, 2L, sqrt(theta), "*") %*% t(G)
-    inv_tW <- sweep(inv_tW, 2L, sqrt(v), "*")
+    inv_tW <- t(t(Psi) * sqrt(v))
     result$decomp <- list(
-      U = G,
+      U = dec$vectors,
       D = theta,
       scale_diag = v,
       inv_tW = inv_tW

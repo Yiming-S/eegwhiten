@@ -79,6 +79,7 @@ short <- epoch_covariances(X[, , 1:6], lambda = 0.4,
 
 Other riemannian:
 \code{\link{fit_cov_subspace}()},
+\code{\link{fit_tangent_space}()},
 \code{\link{riemann_distance}()},
 \code{\link{spd_mean}()},
 \code{\link{tangent_space}()},

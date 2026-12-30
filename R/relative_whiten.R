@@ -15,6 +15,9 @@
 #' \code{W = V^T R}. They satisfy \code{W reference W^T = I} (reference is
 #' whitened) and \code{W Sigma W^T = Gamma} (target is diagonal), with the
 #' diagonal \code{Gamma} giving the per-component variance ratio.
+#' For a poorly conditioned relative spectrum the calculation uses the
+#' singular values of \code{chol(Sigma) \%*\% R} to resolve small ratios
+#' without subtracting nearly equal quantities in the eigendecomposition.
 #'
 #' @param Sigma Target symmetric positive-definite covariance \code{[p x p]}
 #'   (for example a signal- or class-conditional covariance).
@@ -68,6 +71,16 @@ whiten_relative <- function(Sigma, reference, n_comp = NULL, eps = 1e-10) {
   ed <- eigen(M, symmetric = TRUE)
   V <- ed$vectors
   gamma <- ed$values
+  if (min(gamma) <= sqrt(.Machine$double.eps) * max(gamma)) {
+    # The Gram matrix squares the condition number of the factor. Recover
+    # its small directions from the factor itself, without clipping ratios.
+    factors <- svd(chol(Sigma) %*% R, nu = 0L)
+    gamma <- factors$d^2
+    V <- factors$v
+    if (any(!is.finite(gamma)) || any(gamma <= 0)) {
+      stop("Relative variance ratios are numerically unresolved. Apply shrinkage.")
+    }
+  }
 
   k <- if (is.null(n_comp)) p else n_comp
   Vk <- V[, seq_len(k), drop = FALSE]
@@ -85,7 +98,7 @@ whiten_relative <- function(Sigma, reference, n_comp = NULL, eps = 1e-10) {
   if (!is.null(ch_names)) rownames(patterns) <- ch_names
   colnames(patterns) <- comp_names
 
-  structure(
+  model <- structure(
     list(
       W = W,
       values = gk,
@@ -94,6 +107,7 @@ whiten_relative <- function(Sigma, reference, n_comp = NULL, eps = 1e-10) {
     ),
     class = "relative_whiten"
   )
+  .ew_stamp(model)
 }
 
 #' Print a relative-whitening model
@@ -123,6 +137,7 @@ print.relative_whiten <- function(x, ...) {
 #' @export
 #' @method predict relative_whiten
 predict.relative_whiten <- function(object, newdata, ...) {
+  .ew_check(object)
   if (!inherits(object, "relative_whiten")) stop("object must be a 'relative_whiten' object.")
   if (!is.matrix(newdata) || !is.numeric(newdata) || any(!is.finite(newdata))) {
     stop("newdata must be a finite numeric matrix.")

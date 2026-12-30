@@ -71,6 +71,20 @@ numbers form one row for a classifier. By default R reads the upper
 triangle down columns. Each off-diagonal entry is multiplied by
 $\sqrt{2}$ to account for its mirror image.
 
+## Reuse the map after selecting rows
+
+For repeated prediction, `fit_tangent_space()` keeps the training
+reference, both matrix factors and the feature order. Select a row and
+reconstruct its covariance with the same model. Keep all columns in order.
+
+```{r ts-model}
+map <- fit_tangent_space(train)
+features <- predict(map, test)
+one <- inverse_tangent(map, features[1, , drop = FALSE])
+stopifnot(max(abs(features - V_test)) < 1e-10,
+          max(abs(one[[1]] - test[[1]])) < 1e-10)
+```
+
 ## Verify the distances and invert the map
 
 The Euclidean norm of each row equals the affine-invariant Riemannian

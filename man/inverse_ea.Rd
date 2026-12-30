@@ -15,6 +15,9 @@ also accept an aligned array \code{[n_trials, n_channels, n_channels]}.}
 \item{center}{Optional vector of means to add back for raw data, or one
 vector per matrix in a list. Use the means of the actual data passed to
 \code{predict()}, or \code{ea$centers} for the original aligned list.
+When both lists have names, the same unique, nonempty trial IDs must
+appear in both. Centers are matched to the order of \code{Z} by ID.
+If either list is unnamed, supply centers in the same order as \code{Z}.
 Omitting this argument returns the centered signal when centering was used.}
 }
 \value{

@@ -21,11 +21,19 @@
 #' @param lambda Numeric in [0, 1]; optional shrinkage applied directly to
 #'   \code{Sigma} toward a scaled identity target before whitening.
 #' @param eig_method Eigen solver backend; one of \code{"auto"},
-#'   \code{"base"}, or \code{"rspectra"}.
+#'   \code{"base"}, or \code{"rspectra"}. Automatic selection considers
+#'   \pkg{RSpectra} for at least 48 variables when retaining at most half
+#'   by count. Small, near-full and numerically borderline problems use
+#'   \code{eigen()}. An explicit \code{"rspectra"} requires the package.
 #' @param fast Logical; if \code{TRUE}, allow faster approximate settings
 #'   for iterative eigensolvers.
 #' @param sign_reference Optional reference vectors used for stable component
 #'   sign orientation in \code{"PCA"}, \code{"PCA-cor"}, and \code{"SVD"}.
+#'   Supply a finite numeric matrix with one row per channel and at least
+#'   one column, such as a previous fit's \code{U}. Rows match by channel
+#'   name when both sides are named, otherwise by position. Columns match
+#'   by position. Missing or orthogonal directions use the largest absolute
+#'   coefficient to determine the sign.
 #'
 #' @return Whitening matrix \code{W}.
 #'
@@ -111,12 +119,11 @@ whiten_fit <- function(Sigma,
   if (use_cor && any(diag(S) <= 0)) {
     stop("Correlation whitening requires positive channel variances.")
   }
-  target <- if (use_cor) stats::cov2cor(S) else S
+  target <- if (use_cor) .correlation_target(S) else S
   # A partial decomposition is sufficient only when the unobserved spectrum
-  # is known to be positive. Fall back to the full spectrum on a failed chol.
-  partial <- reduce && !is.null(n_comp) && n_comp < d && eig_method != "base" &&
-    lambda < 1 &&
-    tryCatch({ chol(target); TRUE }, error = function(e) FALSE)
+  # is known to be positive. A conservative margin protects borderline ranks.
+  partial <- reduce && !is.null(n_comp) && lambda < 1 &&
+    .partial_solver(d, n_comp, eig_method) && .pd_prefix(list(target)) == 1L
   if (!cholesky) {
     dec <- .eigen_spd(target, k = if (partial) n_comp else d,
                       method = eig_method, fast = fast)
@@ -209,11 +216,19 @@ whiten_fit <- function(Sigma,
 #' @param tyler_eps Numerical floor for squared Mahalanobis distances in
 #'   the Tyler iterations. Regularized Tyler uses unit-length directions.
 #' @param eig_method Eigen solver backend; one of \code{"auto"},
-#'   \code{"base"}, or \code{"rspectra"}.
+#'   \code{"base"}, or \code{"rspectra"}. Automatic selection considers
+#'   \pkg{RSpectra} for at least 48 variables when retaining at most half
+#'   by count. Small, near-full and numerically borderline problems use
+#'   \code{eigen()}. An explicit \code{"rspectra"} requires the package.
 #' @param fast Logical; if \code{TRUE}, allow faster approximate settings
 #'   for iterative eigensolvers.
 #' @param sign_reference Optional reference vectors used for stable component
 #'   sign orientation in \code{"PCA"}, \code{"PCA-cor"}, and \code{"SVD"}.
+#'   Supply a finite numeric matrix with one row per channel and at least
+#'   one column, such as a previous fit's \code{U}. Rows match by channel
+#'   name when both sides are named, otherwise by position. Columns match
+#'   by position. Missing or orthogonal directions use the largest absolute
+#'   coefficient to determine the sign.
 #'
 #' @details With a rank-deficient covariance, use shrinkage or specify
 #'   \code{n_comp} or \code{var_threshold} for PCA, PCA-cor or SVD.
@@ -244,6 +259,12 @@ whiten_fit <- function(Sigma,
 #'   estimators, \code{tyler_converged} and \code{tyler_iterations} record
 #'   the convergence status and iteration count. If the iteration limit is
 #'   reached without convergence, the final iterate is returned with a warning.
+#'   Centered empirical fits store \code{stat_scatter} for stable updates.
+#'   Fitted models carry an integer \code{eegwhiten_schema} attribute.
+#'   Prediction, inversion and updates accept older unmarked models and
+#'   reject unsupported formats. The format number is independent of the
+#'   package version. Keep the fitted model with its transformed data,
+#'   including the original model when updating it online.
 #'
 #' @references Chen, Y., Wiesel, A. and Hero, A. O. III (2011).
 #'   Robust Shrinkage Estimation of High-Dimensional Covariance Matrices.
@@ -254,7 +275,8 @@ whiten_fit <- function(Sigma,
 #'   \code{\link{unwhiten}} for inverse transforms,
 #'   \code{\link{whiten_fit}} for the low-level API,
 #'   \code{\link{whiten_matrix}} for one-shot whitening,
-#'   \code{\link{check_whitening}} for diagnostics.
+#'   \code{\link{diagnose_whitening}} for model diagnostics and
+#'   \code{\link{diagnose_components}} for comparing two PCA fits.
 #'
 #' @examples
 #' set.seed(42)
@@ -367,10 +389,10 @@ whiten_model <- function(X, center = TRUE,
       warning("sign_reference is ignored for ZCA/ZCA-cor/Cholesky.")
       sign_reference <- NULL
     } else {
-      if (!is.matrix(sign_reference)) stop("sign_reference must be a matrix.")
-      if (nrow(sign_reference) != d) {
-        stop("sign_reference must have nrow(sign_reference) == ncol(X).")
-      }
+      sign_reference <- .align_sign_reference(sign_reference, d, channel_names)
+      # Already in training order. Synthetic V1, V2, ... labels below are
+      # for display only and must not trigger a second name match.
+      rownames(sign_reference) <- NULL
     }
   }
 
@@ -411,10 +433,11 @@ whiten_model <- function(X, center = TRUE,
                             fast, sign_reference, lambda)
   W <- fit$W
   decomp <- fit$decomp
+  if (is_reduction) rownames(decomp$U) <- channel_names
   inv_tW <- if (!is.null(decomp$inv_tW)) decomp$inv_tW else .pinv(t(W))
   sign_basis <- if (!is.null(decomp$U)) decomp$U else NULL
 
-  structure(
+  model <- structure(
     list(
       W      = W,
       Wt     = t(W),
@@ -446,12 +469,14 @@ whiten_model <- function(X, center = TRUE,
       stat_sum_w2 = cov_fit$sum_w2,
       stat_sum_x = cov_fit$sum_x,
       stat_sum_xx = cov_fit$sum_xx,
+      stat_scatter = cov_fit$scatter,
       update_count = 0L,
       dim_in = d,
       dim_out = nrow(W)
     ),
     class = "whiten_model"
   )
+  .ew_stamp(model)
 }
 
 #' Apply a whitening model to new EEG data
@@ -485,6 +510,7 @@ whiten_model <- function(X, center = TRUE,
 #' @method predict whiten_model
 predict.whiten_model <- function(object, newdata, self_center = FALSE, ..., recenter = NULL) {
   if (!inherits(object, "whiten_model")) stop("object must be a 'whiten_model'.")
+  .ew_check(object)
   if (!is.null(recenter)) {
     warning("The 'recenter' argument is deprecated; use 'self_center'.", call. = FALSE)
     self_center <- recenter
@@ -561,6 +587,7 @@ predict.whiten_model <- function(object, newdata, self_center = FALSE, ..., rece
 unwhiten <- function(model, Z, center = NULL) {
   io <- .order_model_first(model, Z, "whiten_model", "unwhiten")
   model <- io$model
+  .ew_check(model)
   Z <- io$data
   if (!is.matrix(Z)) stop("Z must be a matrix.")
   if (!is.numeric(Z)) stop("Z must be a numeric matrix.")
@@ -737,6 +764,7 @@ check_whitening <- function(Z) {
 #'
 #' @export
 whitening_patterns <- function(model) {
+  .ew_check(model)
   if (!inherits(model, "whiten_model")) {
     stop("model must be a 'whiten_model' object.")
   }

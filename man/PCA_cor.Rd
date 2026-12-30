@@ -17,12 +17,15 @@ PCA_cor(
 )
 }
 \arguments{
-\item{Sigma}{Symmetric positive-definite covariance matrix.}
+\item{Sigma}{Symmetric positive-semidefinite covariance with positive
+diagonal entries. Retained components must have positive variance.}
 
 \item{n_comp}{Integer; number of components to keep. If NULL, keeps all.}
 
 \item{sign_ref}{Optional reference vectors used to stabilize component
-signs across runs.}
+signs across runs. Supply a finite numeric matrix with one row per
+channel and at least one column. Rows match by name when both sides
+have channel labels. See \code{\link{whiten_model}}.}
 
 \item{returnW}{Logical; if TRUE, return the whitening matrix \code{W}.}
 

@@ -328,7 +328,7 @@ euclidean_alignment <- function(X_list,
     centers = centers,
     input_type = input_type,
     mean_method = mean_method,
-    model = model
+    model = .ew_stamp(model)
   )
 }
 
@@ -433,11 +433,12 @@ recenter <- function(X, reference = NULL, center = TRUE, lambda = 0, eps = 1e-10
   W <- .invsqrtm_spd(C, eps)
   Z <- Xc %*% W
 
-  structure(
+  model <- structure(
     list(Z = Z, W = W, reference_cov = C, center = mu,
          lambda = lambda, lambda_method = method, shrink_target = shrink_target),
     class = "recenter"
   )
+  .ew_stamp(model)
 }
 
 #' Print a recentering model
@@ -466,6 +467,7 @@ print.recenter <- function(x, ...) {
 #' @method predict recenter
 predict.recenter <- function(object, newdata, ...) {
   if (!inherits(object, "recenter")) stop("object must be a 'recenter' object.")
+  .ew_check(object)
   if (!is.matrix(newdata) || !is.numeric(newdata) || any(!is.finite(newdata))) {
     stop("newdata must be a finite numeric matrix.")
   }
@@ -543,6 +545,7 @@ predict.ea_model <- function(object, newdata, ...) {
   if (!inherits(object, "ea_model")) {
     stop("object must be an 'ea_model' object.")
   }
+  .ew_check(object)
 
   W <- object$W
   p <- ncol(W)
@@ -597,6 +600,9 @@ predict.ea_model <- function(object, newdata, ...) {
 #' @param center Optional vector of means to add back for raw data, or one
 #'   vector per matrix in a list. Use the means of the actual data passed to
 #'   \code{predict()}, or \code{ea$centers} for the original aligned list.
+#'   When both lists have names, the same unique, nonempty trial IDs must
+#'   appear in both. Centers are matched to the order of \code{Z} by ID.
+#'   If either list is unnamed, supply centers in the same order as \code{Z}.
 #'   Omitting this argument returns the centered signal when centering was used.
 #'
 #' @return Reconstructed data in the same format as the input matrix, list or array.
@@ -620,6 +626,7 @@ predict.ea_model <- function(object, newdata, ...) {
 inverse_ea <- function(model, Z, center = NULL) {
   io <- .order_model_first(model, Z, "ea_model", "inverse_ea")
   model <- io$model
+  .ew_check(model)
   Z <- io$data
 
   A <- .sqrtm_spd(model$reference_cov, eps = model$eps)
@@ -670,6 +677,15 @@ inverse_ea <- function(model, Z, center = NULL) {
   if (is.list(Z)) {
     if (is.list(center)) {
       if (length(center) != length(Z)) stop("Provide one center vector for every matrix in Z.")
+      if (identical(model$input_type, "raw") &&
+          !is.null(names(Z)) && !is.null(names(center))) {
+        ids <- names(Z)
+        if (anyNA(ids) || any(!nzchar(trimws(ids))) || anyDuplicated(ids) ||
+            !setequal(ids, names(center))) {
+          stop("Z and center must have the same unique, nonempty trial IDs.")
+        }
+        center <- center[match(ids, names(center))]
+      }
       return(Map(apply_one, Z, center))
     }
     return(lapply(Z, apply_one, mu = center))

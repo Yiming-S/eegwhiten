@@ -1,3 +1,23 @@
+# Unreleased
+
+* `diagnose_whitening()` separates fitted, training and observed covariance
+  diagnostics. `diagnose_components()` compares PCA axes and subspaces.
+* `fit_tangent_space()` saves a training reference and feature convention
+  for repeated prediction and reconstruction with `inverse_tangent()`.
+* Predictions with an unnamed basis or reference use each trial's own order.
+  Raw EA reconstruction matches named trial means by ID.
+* Automatic reduction uses the dense solver for small matrices including
+  two-channel inputs. Correlation whitening checks symmetry after scaling.
+  PCA-cor checks discarded directions for negative eigenvalues. Sign
+  references must be finite and match known channel names.
+* Empirical covariance and online updates use centered scatter to avoid
+  cancellation. Relative whitening resolves small variance ratios with an
+  SVD when the generalized spectrum is poorly conditioned.
+* Tuning preserves distinct variance thresholds and reuses regularized
+  Tyler estimates for matching training folds and shrinkage values.
+* Fitted objects record their format independently of the package version.
+  Prediction, inversion and updates continue to accept unmarked models.
+
 # eegwhiten 1.1.0
 
 * Covariance batches use less overhead for strict Cholesky checks. With

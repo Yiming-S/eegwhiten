@@ -38,12 +38,12 @@
   invisible(NULL)
 }
 
-# For fitting, use the first named covariance unless a reference is supplied.
-# EA prediction matches each trial to the model independently. In particular
-# a model fitted without labels must not infer them from another test trial.
+# Learn the first named channel order only when fitting. With a fixed basis
+# or reference, match each trial independently even if the fit has no labels.
 .prepare_covs <- function(covs, expected = NULL, require_pd = TRUE, eps = NULL,
                           predict_p = NULL, auto_checked = FALSE,
-                          finite_error = "Each covariance must be a finite numeric matrix.") {
+                          finite_error = "Each covariance must be a finite numeric matrix.",
+                          infer_names = is.null(predict_p)) {
   cov_list <- .as_cov_list(covs)
   if (!length(cov_list)) stop("No covariance matrices provided.")
   p <- ncol(cov_list[[1L]])
@@ -66,7 +66,7 @@
     # Reuse a validated pair of axes only when both match exactly.
     if (!is.null(dimnames(C)) && !identical(dimnames(C), matched)) {
       C <- .align_cov_channels(C, expected)
-      if (is.null(expected) && is.null(predict_p)) expected <- colnames(C)
+      if (is.null(expected) && infer_names) expected <- colnames(C)
       matched <- dimnames(C)
     }
     Ct <- if (is.object(C)) t(C) else t.default(C)
@@ -223,10 +223,13 @@ epoch_covariances <- function(X_tensor, lambda = 0, center = TRUE, shrinkage = N
 #'   entries by \code{sqrt(2)}. Use the same reference and channel order
 #'   on both sides when exchanging features.
 #'
-#' @param covs A list of \code{[p x p]} SPD matrices, or a 3D array
-#'   \code{[n, p, p]}.
+#' @param covs A single \code{[p x p]} SPD matrix, a list of such matrices,
+#'   or a 3D array \code{[n, p, p]}.
 #' @param ref Optional reference SPD matrix \code{[p x p]}. If \code{NULL}, the
 #'   reference is the mean covariance computed with \code{mean_method}.
+#'   Named axes are matched to a named reference. With an unnamed reference,
+#'   each covariance must already be in reference order. Supplying another
+#'   trial in the batch cannot change that order.
 #' @param mean_method Method for the reference mean when \code{ref = NULL}; one
 #'   of \code{"riemann"} (affine-invariant), \code{"logeuclid"}, or
 #'   \code{"euclid"}.
@@ -250,7 +253,8 @@ epoch_covariances <- function(X_tensor, lambda = 0, center = TRUE, shrinkage = N
 #' Transactions on Biomedical Engineering.
 #'
 #' @family riemannian
-#' @seealso \code{\link{untangent_space}}, \code{\link{epoch_covariances}}
+#' @seealso \code{\link{fit_tangent_space}}, \code{\link{untangent_space}},
+#'   \code{\link{epoch_covariances}}
 #'
 #' @examples
 #' set.seed(1)
@@ -271,23 +275,30 @@ tangent_space <- function(covs,
   convention <- match.arg(convention)
   mean_method <- match.arg(mean_method)
   .check_mean_controls(tol, max_iter, eps)
+  trimming <- NULL
   if (is.null(ref)) {
     cov_list <- .prepare_covs(covs, eps = eps)
     fit <- .fit_cov_reference(cov_list, mean_method, tol, max_iter, eps, trim)
     ref <- fit$mean
+    trimming <- fit$trimming
   } else {
     .check_trim(trim)
     if (trim > 0) stop("trim must be zero when ref is supplied.")
     ref <- .prepare_covs(list(ref))[[1L]]
-    cov_list <- .prepare_covs(covs, colnames(ref), eps = eps)
+    cov_list <- .prepare_covs(covs, colnames(ref), eps = eps, infer_names = FALSE)
     if (ncol(ref) != ncol(cov_list[[1]])) stop("ref and covariances must have the same dimensions.")
-    if (is.null(colnames(ref))) dimnames(ref) <- dimnames(cov_list[[1]])
   }
-  p <- ncol(ref)
-  ref_inv_half <- .invsqrtm_spd(ref, eps = eps)
+  .map_tangent(cov_list, ref, .invsqrtm_spd(ref, eps), convention,
+               .upper_tri_index(ncol(ref), convention), eps, mean_method, trimming)
+}
 
+.map_tangent <- function(cov_list, ref, ref_inv_half, convention, idx, eps,
+                         mean_method, trimming = NULL) {
+  p <- ncol(ref)
   len_out <- p * (p + 1) / 2
-  idx <- .upper_tri_index(p, convention)
+  # Resolve the reference and index once before mapping individual trials.
+  force(ref_inv_half)
+  force(idx)
   mapped <- vapply(cov_list, function(C) {
     M <- ref_inv_half %*% C %*% ref_inv_half
     .spd_tangent_vec(.logm_spd(.symmetrize(M), eps = eps), idx)
@@ -300,7 +311,7 @@ tangent_space <- function(covs,
   attr(V, "eps") <- eps
   attr(V, "p") <- p
   attr(V, "mean_method") <- mean_method
-  if (trim > 0) attr(V, "trimming") <- fit$trimming
+  if (!is.null(trimming)) attr(V, "trimming") <- trimming
   V
 }
 
@@ -322,6 +333,8 @@ tangent_space <- function(covs,
 #'   Defaults to the stored order or \code{"R"} for an unmarked input.
 #'   When subsetting drops attributes or importing vectors from Python,
 #'   explicitly supply both the reference and the original convention.
+#'   A fitted \code{\link{fit_tangent_space}} model keeps both for
+#'   \code{\link{inverse_tangent}}.
 #'
 #' @return A list of \code{[p x p]} SPD matrices.
 #'
@@ -357,7 +370,11 @@ untangent_space <- function(V, ref = NULL, eps = NULL, convention = NULL) {
     stop("ref must be a square numeric matrix.")
   }
   ref <- .prepare_covs(list(ref), expected = colnames(stored))[[1L]]
-  p <- ncol(ref)
+  .unmap_tangent(V, .sqrtm_spd(ref, eps), .upper_tri_index(ncol(ref), convention))
+}
+
+.unmap_tangent <- function(V, ref_half, idx) {
+  p <- ncol(ref_half)
   expected_len <- p * (p + 1) / 2
 
   if (is.numeric(V) && is.null(dim(V))) {
@@ -371,8 +388,7 @@ untangent_space <- function(V, ref = NULL, eps = NULL, convention = NULL) {
   }
 
   if (any(!is.finite(V))) stop("V must contain only finite values.")
-  ref_half <- .sqrtm_spd(ref, eps = eps)
-  idx <- .upper_tri_index(p, convention)
+  force(idx)
 
   lapply(seq_len(nrow(V)), function(i) {
     L <- .spd_tangent_unvec(V[i, ], p, idx)

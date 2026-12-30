@@ -81,6 +81,8 @@ reference:
 
 - title: Diagnostics
   contents:
+  - diagnose_whitening
+  - diagnose_components
   - check_whitening
   - check_condition
 
@@ -111,6 +113,7 @@ reference:
   contents:
   - epoch_covariances
   - fit_cov_subspace
+  - fit_tangent_space
   - tangent_space
   - untangent_space
   - riemann_distance

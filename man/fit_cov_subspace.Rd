@@ -30,8 +30,9 @@ within this tolerance are treated as numerical noise.}
 \item{object, model, x}{A fitted \code{cov_subspace} object.}
 
 \item{newdata}{Covariances to project, in the same formats as for fitting.
-Named rows and columns are matched to the training channels. Unnamed
-matrices must already be in the correct order.}
+Named rows and columns are matched to the training channels. When
+either side lacks channel names, supply each trial in training order.
+Other prediction trials never determine that order.}
 
 \item{...}{Unused.}
 }
@@ -87,6 +88,7 @@ signals and cognitive states. NeuroImage, 222, 116893, Section 2.5.
 
 Other riemannian:
 \code{\link{epoch_covariances}()},
+\code{\link{fit_tangent_space}()},
 \code{\link{riemann_distance}()},
 \code{\link{spd_mean}()},
 \code{\link{tangent_space}()},

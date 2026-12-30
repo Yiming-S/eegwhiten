@@ -77,9 +77,10 @@ Uehara, T., Sartori, M., Tanaka, T., and Fiori, S. (2017).
 \code{\link{riemann_distance}}, \code{\link{barycenter_whitener}},
   \code{\link{tangent_space}}
 
-Other riemannian: 
+Other riemannian:
 \code{\link{epoch_covariances}()},
 \code{\link{fit_cov_subspace}()},
+\code{\link{fit_tangent_space}()},
 \code{\link{riemann_distance}()},
 \code{\link{tangent_space}()},
 \code{\link{untangent_space}()}

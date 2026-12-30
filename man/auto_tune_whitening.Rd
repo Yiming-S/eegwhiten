@@ -59,6 +59,10 @@ in \code{[0, 1]} and \code{"auto"}.}
 \code{"regularized_tyler"}. The last uses a positive numeric
 \code{lambda} inside each iteration and requires the identity target.
 Its grid skips zero and \code{"auto"}. Each strength is fitted separately.
+With \code{fast_tune = TRUE} and no \code{sign_reference}, methods and
+component counts share the same regularized Tyler covariance within
+a training fold at a given strength. Each transform and score is still
+computed separately.
 For both Tyler estimators a non-converged training fit fails its fold.}
 
 \item{sample_weight}{Optional sample weights (used in training folds).}

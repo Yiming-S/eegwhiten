@@ -198,6 +198,9 @@ training order. Missing, unexpected, blank and duplicate labels are rejected.
 If either input has no labels, keep the original column order. For tensors,
 put the channel names on the second axis. When omitting rows, pass weights
 for the original rows and use `result$kept_rows` to subset labels.
+For raw Euclidean alignment, give the trials unique IDs. If both lists
+are named, `inverse_ea()` pairs each aligned trial with its own saved mean
+even after reordering. Otherwise supply means in the same order as the trials.
 
 ## Features
 
@@ -255,12 +258,40 @@ Z_train <- predict(m, X_train)
 Z_test <- predict(m, X_test)
 ```
 
-### 3) Incremental update without full refit
+### 3) Check the fitted transform and compare calibration sessions
+
+```r
+d <- diagnose_whitening(m, X_test)
+d$reference$cov_dev_frob       # Numerical error on the fitted covariance
+d$observed$cov_dev_frob        # Residual error on held-out observations
+d$observed$relative_drift      # Change from the empirical training covariance
+d$observed$reconstruction_rmse # Error in the original units after reduction
+
+# A separate calibration block, kept apart from the test set
+calibration <- matrix(rnorm(100 * 16), 100, 16)
+colnames(calibration) <- colnames(X_train)
+next_fit <- whiten_model(calibration, method = "PCA", n_comp = 8, lambda = 0.05)
+comparison <- diagnose_components(m, next_fit)
+comparison$matches
+comparison$principal_angles_deg
+```
+
+The component table identifies sign changes, changes of order and close
+eigenvalues. A stable subspace can still contain rotated components. The
+diagnostic leaves both fits unchanged. Keep the original transform when
+a classifier expects fixed coordinates.
+
+### 4) Incremental update without full refit
 
 ```r
 X_new <- matrix(rnorm(80 * 16), 80, 16)
-m <- whiten_model_update(m, X_new)
+updated <- whiten_model_update(m, X_new)
 ```
+
+Keep `m` to undo its own predictions. The updated model uses the merged
+centered scatter and a new transform. Saved fits carry an integer model
+format in `attr(m, "eegwhiten_schema")`. Older unmarked fits remain usable.
+An unsupported format fails before prediction, inversion or updating.
 
 ## Advanced Usage
 
@@ -343,6 +374,12 @@ rotations with the same estimator, shrinkage setting and matching fold
 scores. The default fast path reuses eligible projections. Use
 `fast_tune = FALSE` to refit every candidate. Each table has its own
 `top_n` limit.
+
+For `regularized_tyler`, the fast path reuses each covariance across
+methods and dimensions only within one training fold and one exact
+shrinkage value, with `sign_reference = NULL`. Each candidate retains its
+own transform, validation and score. Close variance thresholds remain
+distinct even when their printed values look identical.
 
 A supplied `seed` controls the fold split, stochastic estimators and custom
 scores. Tuning restores the caller's random number state even if a fit
@@ -457,6 +494,17 @@ X_tensor <- array(rnorm(40 * 8 * 128), dim = c(40, 8, 128))
 covs <- epoch_covariances(X_tensor, lambda = 0.05)
 V <- tangent_space(covs, mean_method = "riemann")  # [40 x p(p+1)/2]
 covs_rec <- untangent_space(V)                     # inverse map
+```
+
+For repeated use, fit the map once on the training set. It saves the
+reference, both square-root factors, channel labels and feature order.
+Keep columns in the original order when selecting rows.
+
+```r
+map <- fit_tangent_space(covs[1:30])
+held_out <- predict(map, covs[31:40])
+one <- inverse_tangent(map, held_out[1, , drop = FALSE])
+stopifnot(max(abs(one[[1]] - covs[[31]])) < 1e-9)
 ```
 
 For pyRiemann's centered sample covariance and tangent vector order, use
@@ -625,8 +673,10 @@ measures interoperability. The script reports balanced accuracy separately.
 - `lambda = "auto"` currently supports `cov_estimator = "empirical"`.
 - `whiten_model_update()` currently supports models using empirical covariance moments.
 - `mcd` estimator requires package `robustbase`.
-- With `eig_method = "auto"`, only partial eigendecompositions check for
-  `RSpectra`. Use `eig_method = "base"` to select R's built-in solver.
+- With `eig_method = "auto"`, fits consider `RSpectra` for 48 or more
+  channels when a specified count retains at most half of them. Small
+  and near-full problems use R's built-in solver. Use `eig_method = "base"`
+  to choose it explicitly.
 - For train/test workflows, avoid fitting whitening independently on train and test matrices.
 
 ## Citation

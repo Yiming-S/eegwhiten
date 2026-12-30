@@ -26,7 +26,14 @@
 #'   a threshold-based model reselects the number of components. A model
 #'   fitted with an explicit \code{n_comp} always keeps that count.
 #'
-#' @details Unweighted cumulative updates recompute automatic OAS shrinkage.
+#' @details Centered models store the weighted scatter matrix before shrinkage
+#'   in \code{stat_scatter}. Updates combine the two within-batch scatters
+#'   with the between-batch change in means. This avoids subtracting large
+#'   raw moments when a recording has a large offset. Older models derive
+#'   their initial scatter once from the saved raw moments. Refit from the
+#'   original observations to recover precision lost in an older fit.
+#'
+#'   Unweighted cumulative updates recompute automatic OAS shrinkage.
 #'   Ledoit-Wolf and Schaefer-Strimmer require information beyond the stored
 #'   second moments. For these estimators, or after using weights or forgetting,
 #'   an automatic fit retains its last shrinkage intensity. The first such
@@ -57,6 +64,7 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
   if (!inherits(model, "whiten_model")) {
     stop("model must be a 'whiten_model' object.")
   }
+  .ew_check(model)
   if (!is.matrix(X_new) || !is.numeric(X_new) || any(!is.finite(X_new))) {
     stop("X_new must be a finite numeric matrix.")
   }
@@ -85,22 +93,34 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
     stop("model is missing stored moments required for incremental updates; refit with current whiten_model().")
   }
 
-  w_new <- .validate_sample_weight(sample_weight, nrow(X_new), allow_null = TRUE)
-  m_new <- .weighted_moments(X_new, sample_weight = w_new)
+  center_enabled <- is.null(model$center_enabled) || isTRUE(model$center_enabled)
+  m_new <- .weighted_moments(X_new, sample_weight, center = center_enabled)
 
   # Exponential forgetting: down-weight stored moments by `decay` before adding
   # the new batch. sum_w2 scales by decay^2 so the variance denominator
   # sum_w - sum_w2 / sum_w shrinks consistently (equivalent to scaling every
   # past weight by decay).
-  sum_w <- decay * model$stat_sum_w + m_new$sum_w
+  old_mass <- decay * model$stat_sum_w
+  sum_w <- old_mass + m_new$sum_w
   sum_w2 <- decay^2 * model$stat_sum_w2 + m_new$sum_w2
   sum_x <- decay * model$stat_sum_x + m_new$sum_x
   sum_xx <- decay * model$stat_sum_xx + m_new$sum_xx
 
-  center_enabled <- if (!is.null(model$center_enabled)) {
-    isTRUE(model$center_enabled)
-  } else {
-    TRUE
+  scatter <- mu <- NULL
+  if (center_enabled) {
+    old_scatter <- model$stat_scatter
+    if (is.null(old_scatter)) {
+      old_scatter <- model$stat_sum_xx - model$stat_sum_w * tcrossprod(model$center)
+    }
+    delta <- m_new$mean - model$center
+    # Start at the larger batch to avoid losing a small mean correction.
+    mu <- if (old_mass >= m_new$sum_w) {
+      model$center + (m_new$sum_w / sum_w) * delta
+    } else {
+      m_new$mean - (old_mass / sum_w) * delta
+    }
+    scatter <- decay * old_scatter + m_new$scatter +
+      (old_mass * (m_new$sum_w / sum_w)) * tcrossprod(delta)
   }
 
   cfit <- .cov_from_moments(
@@ -108,7 +128,9 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
     sum_w2 = sum_w2,
     sum_x = sum_x,
     sum_xx = sum_xx,
-    center = center_enabled
+    center = center_enabled,
+    scatter = scatter,
+    mu = mu
   )
 
   mu <- cfit$mean
@@ -161,6 +183,7 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
                     fit$n_comp, fit$explained_var, model$var_threshold), call. = FALSE)
   }
   decomp <- fit$decomp
+  if (is_reduction && !is.null(decomp$U)) rownames(decomp$U) <- .model_channel_names(model)
   W <- fit$W
 
   updated <- model
@@ -181,6 +204,7 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
   updated$stat_sum_w2 <- sum_w2
   updated$stat_sum_x <- sum_x
   updated$stat_sum_xx <- sum_xx
+  updated$stat_scatter <- scatter
   updated$n_obs <- if (!is.null(updated$n_obs)) updated$n_obs + nrow(X_new) else nrow(X_new)
   updated$update_count <- if (!is.null(updated$update_count)) updated$update_count + 1L else 1L
   updated$sample_weighted <- weighted
@@ -188,7 +212,7 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
   updated$dim_out <- nrow(W)
 
   class(updated) <- "whiten_model"
-  updated
+  .ew_stamp(updated)
 }
 
 .normalize_lambda_grid <- function(lambda_grid) {
@@ -295,6 +319,10 @@ whiten_model_update <- function(model, X_new, sample_weight = NULL, decay = 1,
 #'   \code{"regularized_tyler"}. The last uses a positive numeric
 #'   \code{lambda} inside each iteration and requires the identity target.
 #'   Its grid skips zero and \code{"auto"}. Each strength is fitted separately.
+#'   With \code{fast_tune = TRUE} and no \code{sign_reference}, methods and
+#'   component counts share the same regularized Tyler covariance within
+#'   a training fold at a given strength. Each transform and score is still
+#'   computed separately.
 #'   For both Tyler estimators a non-converged training fit fails its fold.
 #' @param sample_weight Optional sample weights (used in training folds).
 #' @param cv_folds Number of random folds. Stratification requires at least
@@ -585,15 +613,9 @@ auto_tune_whitening <- function(X,
       }
     }
 
-    tags <- vapply(out, function(x) {
-      if (!is.null(x$n_comp)) {
-        paste0("k:", x$n_comp)
-      } else {
-        paste0("vt:", ifelse(is.null(x$var_threshold), "none", format(x$var_threshold, digits = 8)))
-      }
-    }, character(1))
-
-    out[!duplicated(tags)]
+    # Both numeric grids are already unique. Rounding a threshold for display
+    # can hide a distinct candidate on the other side of a component cut.
+    out
   }
 
   candidates <- list()
@@ -680,6 +702,38 @@ auto_tune_whitening <- function(X,
       )
     }
 
+    # Regularized Tyler fits the shrinkage *inside* the iteration. Only
+    # candidates sharing this fold, its weights and the exact same lambda
+    # can reuse that covariance. Keep transform validation method-specific.
+    tyler_cache <- if (fast_tune && is.null(sign_reference) &&
+                       "regularized_tyler" %in% cov_estimator_grid) new.env(parent = emptyenv())
+    fold_fit <- function(cfg) {
+      if (is.null(tyler_cache) || cfg$cov_estimator != "regularized_tyler") {
+        return(fit_candidate(cfg, X_train, weights))
+      }
+      key <- sprintf("%a", cfg$lambda)
+      est <- tyler_cache[[key]]
+      if (is.null(est)) {
+        est <- tryCatch(.estimate_covariance(
+          X_train, sample_weight = weights, cov_estimator = cfg$cov_estimator,
+          tyler_tol = tyler_tol, tyler_max_iter = tyler_max_iter,
+          tyler_eps = tyler_eps, lambda = cfg$lambda
+        ), error = identity)
+        tyler_cache[[key]] <- est
+      }
+      if (inherits(est, "error")) stop(est)
+      require_convergence(est)
+      fit <- .fit_cov_transform(est$cov, cfg$method, cfg$n_comp, cfg$var_threshold,
+                                eig_method, fast, NULL, cfg$lambda, inverse = FALSE)
+      # Prediction and likelihood need only the forward transform. The
+      # selected candidate still gets a fresh, complete full-data fit.
+      .ew_stamp(structure(list(
+        W = fit$W, Wt = t(fit$W), method = cfg$method,
+        center_enabled = TRUE, center = est$mean, channel_names = colnames(X_train),
+        dim_in = d, dim_out = nrow(fit$W), cov = est$cov, explained_var = fit$explained_var
+      ), class = "whiten_model"))
+    }
+
     evaluate <- function(cfg, share = FALSE, refit = FALSE) {
       entry <- if (!refit && (share || cfg$method %in% cov_methods)) cache[[cfg$cov_estimator]]
       if (share && is.null(entry)) return(NULL)
@@ -711,7 +765,7 @@ auto_tune_whitening <- function(X,
         if (analytic && min(values) > max(values) * sqrt(.Machine$double.eps)) {
           score <- .gaussian_loglik(d, sum(log(values)), sum(entry$mean_sq / values))
         } else {
-          score <- .gaussian_loglik_fit(fit_candidate(cfg, X_train, weights), X_valid)
+          score <- .gaussian_loglik_fit(fold_fit(cfg), X_valid)
         }
         return(c(score, 1))
       }
@@ -731,7 +785,7 @@ auto_tune_whitening <- function(X,
         if (supervised) Z_train <- .tune_project(entry$train, entry$U, values, cfg$method, k)
         Z_valid <- .tune_project(entry$valid, entry$U, values, cfg$method, k)
       } else {
-        fit <- fit_candidate(cfg, X_train, weights)
+        fit <- fold_fit(cfg)
         retained <- if (fit$dim_out == d) 1 else fit$explained_var
         if (supervised) Z_train <- stats::predict(fit, X_train)
         Z_valid <- stats::predict(fit, X_valid)
@@ -856,7 +910,7 @@ auto_tune_whitening <- function(X,
     out$lambda_method <- NA_character_
   }
   class(out) <- "whiten_tune"
-  out
+  .ew_stamp(out)
 }
 
 #' Print a whitening tuning result
@@ -903,6 +957,7 @@ print.whiten_tune <- function(x, ...) {
 #' @method predict whiten_tune
 predict.whiten_tune <- function(object, newdata, ...) {
   if (!inherits(object, "whiten_tune")) stop("object must be a 'whiten_tune' object.")
+  .ew_check(object)
   stats::predict(object$best_model, newdata, ...)
 }
 
@@ -950,6 +1005,8 @@ report_whitening <- function(model,
   if (!inherits(model, "whiten_model")) {
     stop("model must be a 'whiten_model' or 'whiten_tune' object.")
   }
+  .ew_check(model)
+  if (inherits(tune_result, "whiten_tune")) .ew_check(tune_result)
 
   if (!is.null(file) && (!is.character(file) || length(file) != 1L ||
                         is.na(file) || !nzchar(trimws(file)) || dir.exists(file))) {

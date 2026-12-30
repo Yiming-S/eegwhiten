@@ -64,13 +64,21 @@ require \code{center = TRUE}.}
 the Tyler iterations. Regularized Tyler uses unit-length directions.}
 
 \item{eig_method}{Eigen solver backend; one of \code{"auto"},
-\code{"base"}, or \code{"rspectra"}.}
+\code{"base"}, or \code{"rspectra"}. Automatic selection considers
+\pkg{RSpectra} for at least 48 variables when retaining at most half
+by count. Small, near-full and numerically borderline problems use
+\code{eigen()}. An explicit \code{"rspectra"} requires the package.}
 
 \item{fast}{Logical; if \code{TRUE}, allow faster approximate settings
 for iterative eigensolvers.}
 
 \item{sign_reference}{Optional reference vectors used for stable component
-sign orientation in \code{"PCA"}, \code{"PCA-cor"}, and \code{"SVD"}.}
+sign orientation in \code{"PCA"}, \code{"PCA-cor"}, and \code{"SVD"}.
+Supply a finite numeric matrix with one row per channel and at least
+one column, such as a previous fit's \code{U}. Rows match by channel
+name when both sides are named, otherwise by position. Columns match
+by position. Missing or orthogonal directions use the largest absolute
+coefficient to determine the sign.}
 
 \item{shrink_target}{Covariance shrinkage target; one of \code{"identity"}
 (shrink toward a scaled identity \code{(tr(S)/d) I}, the default) or
@@ -91,6 +99,12 @@ A \code{whiten_model} with the fitted transform, \code{channel_names}
   estimators, \code{tyler_converged} and \code{tyler_iterations} record
   the convergence status and iteration count. If the iteration limit is
   reached without convergence, the final iterate is returned with a warning.
+  Centered empirical fits store \code{stat_scatter} for stable updates.
+  Fitted models carry an integer \code{eegwhiten_schema} attribute.
+  Prediction, inversion and updates accept older unmarked models and
+  reject unsupported formats. The format number is independent of the
+  package version. Keep the fitted model with its transformed data,
+  including the original model when updating it online.
 }
 \description{
 The input matrix \code{X} is assumed to have trials/epochs in rows
@@ -148,5 +162,6 @@ Chen, Y., Wiesel, A. and Hero, A. O. III (2011).
   \code{\link{unwhiten}} for inverse transforms,
   \code{\link{whiten_fit}} for the low-level API,
   \code{\link{whiten_matrix}} for one-shot whitening,
-  \code{\link{check_whitening}} for diagnostics.
+  \code{\link{diagnose_whitening}} for model diagnostics and
+  \code{\link{diagnose_components}} for comparing two PCA fits.
 }

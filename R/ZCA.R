@@ -61,7 +61,7 @@ ZCA <- function(Sigma,
   
   dec <- .eigen_spd(Sigma, k = ncol(Sigma), method = eig_method, fast = fast, precomp = precomp)
   lambda <- dec$values
-  U <- dec$vectors
+  Ut <- t(dec$vectors)
   
   if (any(lambda <= 0)) {
     stop("Sigma must be positive-definite (eigenvalues > 0) for ZCA.")
@@ -70,7 +70,7 @@ ZCA <- function(Sigma,
   result <- list()
   
   if (returnW) {
-    W <- tcrossprod(sweep(U, 2L, 1 / sqrt(lambda), "*"), U)
+    W <- crossprod(Ut * (1 / sqrt(lambda)), Ut)
     result$W <- .set_matrix_attr(
       W,
       row_names = paste0("L", seq_len(ncol(Sigma))),
@@ -81,10 +81,10 @@ ZCA <- function(Sigma,
   
   # For ZCA the forward loadings Sigma %*% t(W) also invert t(W).
   if (PhiPsi || return_decomp) {
-    Phi <- tcrossprod(sweep(U, 2L, sqrt(lambda), "*"), U)
+    Phi <- crossprod(Ut * sqrt(lambda), Ut)
   }
   if (PhiPsi) {
-    Psi <- sweep(Phi, 1L, sqrt(diag(Sigma)), "/")
+    Psi <- Phi / sqrt(diag(Sigma))
     
     row_names <- colnames(Sigma)
     col_names <- paste0("L", seq_len(ncol(Sigma)))
@@ -95,7 +95,7 @@ ZCA <- function(Sigma,
 
   if (return_decomp) {
     result$decomp <- list(
-      U = U,
+      U = dec$vectors,
       D = lambda,
       inv_tW = Phi
     )

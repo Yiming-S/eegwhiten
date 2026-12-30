@@ -1,6 +1,7 @@
 # Validate the entire input spectrum, including directions the projection drops.
 .subspace_inputs <- function(covs, eps, basis = NULL) {
-  inputs <- .prepare_covs(covs, expected = rownames(basis), require_pd = FALSE)
+  inputs <- .prepare_covs(covs, expected = rownames(basis), require_pd = FALSE,
+                          infer_names = is.null(basis))
   if (!is.null(basis) && ncol(inputs[[1L]]) != nrow(basis)) {
     stop(sprintf("Expected covariance dimension %d, got %d.",
                  nrow(basis), ncol(inputs[[1L]])))
@@ -57,8 +58,9 @@
 #'   within this tolerance are treated as numerical noise.
 #' @param object,model,x A fitted \code{cov_subspace} object.
 #' @param newdata Covariances to project, in the same formats as for fitting.
-#'   Named rows and columns are matched to the training channels. Unnamed
-#'   matrices must already be in the correct order.
+#'   Named rows and columns are matched to the training channels. When
+#'   either side lacks channel names, supply each trial in training order.
+#'   Other prediction trials never determine that order.
 #' @param ... Unused.
 #'
 #' @details
@@ -123,9 +125,10 @@ fit_cov_subspace <- function(covs, rank = NULL, eps = 1e-12) {
   basis <- .fix_component_sign(ed$vectors[, seq_len(rank), drop = FALSE])
   dimnames(basis) <- list(colnames(average), paste0("PC", seq_len(rank)))
   minima <- .subspace_project(inputs, basis, diagnostics = TRUE)
-  structure(list(basis = basis, rank = rank, channel_names = colnames(average),
-                 eigenvalues = ed$values, threshold = threshold, eps = eps,
-                 min_eigenvalues = minima), class = "cov_subspace")
+  model <- structure(list(basis = basis, rank = rank, channel_names = colnames(average),
+                          eigenvalues = ed$values, threshold = threshold, eps = eps,
+                          min_eigenvalues = minima), class = "cov_subspace")
+  .ew_stamp(model)
 }
 
 #' @rdname fit_cov_subspace
@@ -133,6 +136,7 @@ fit_cov_subspace <- function(covs, rank = NULL, eps = 1e-12) {
 #' @method predict cov_subspace
 predict.cov_subspace <- function(object, newdata, ...) {
   if (!inherits(object, "cov_subspace")) stop("object must be a 'cov_subspace' model.")
+  .ew_check(object)
   inputs <- .subspace_inputs(newdata, object$eps, object$basis)
   .subspace_project(inputs, object$basis)
 }
@@ -141,6 +145,7 @@ predict.cov_subspace <- function(object, newdata, ...) {
 #' @export
 lift_cov_subspace <- function(model, covs) {
   if (!inherits(model, "cov_subspace")) stop("model must be a 'cov_subspace' model.")
+  .ew_check(model)
   U <- model$basis
   reduced <- .prepare_covs(covs, expected = colnames(U))
   if (ncol(reduced[[1L]]) != model$rank) {

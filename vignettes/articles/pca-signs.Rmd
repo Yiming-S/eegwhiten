@@ -48,7 +48,8 @@ each eigenvector becomes a row of the whitening matrix.
 ## Orient the new fit using the previous calibration
 
 Pass the **channels by components** matrix of eigenvectors from A to
-`sign_reference`. Put the channels of B in the same order before fitting.
+`sign_reference`. Named rows in the reference are matched to named
+channels in B. If either input lacks labels, keep the same channel order.
 Compare corresponding unit vectors using their dot products. A value
 near -1 means nearly opposite directions and a value near +1 means
 nearly parallel directions.
@@ -93,6 +94,16 @@ Inspect `abs(crossprod(fit_a$U, fit_b$U))` for large off-diagonal entries.
 Components can change order, and directions with nearly equal eigenvalues
 can rotate within their shared subspace. `sign_reference` compares columns
 by position and changes signs only.
+
+```{r compare-directions}
+comparison <- diagnose_components(fit_a, fit_b)
+comparison$matches
+stopifnot(comparison$matches$sign_flip[1])
+```
+
+The models here retain both channels, so their full subspaces coincide.
+For reduced fits, inspect `comparison$principal_angles_deg` as well.
+The matching reports changes without reordering either model.
 
 This example assumes separate calibration data for each session. To use
 a fixed transform on unseen trials, [predict with the original

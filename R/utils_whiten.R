@@ -91,6 +91,14 @@
   .normalize_whiten_method(method) %in% c("PCA", "PCA-cor", "SVD")
 }
 
+# Dense eigen() avoids iterative setup on small problems and when the
+# requested subspace occupies most of the matrix. Explicit requests still
+# select the optional solver wherever it supports the dimensions.
+.partial_solver <- function(d, k, method) {
+  d >= 3L && k < d && (method == "rspectra" ||
+    (method == "auto" && d >= 48L && k <= d / 2))
+}
+
 # Unified SPD eigendecomposition helper with optional top-k solver.
 # precomp may carry a previously computed full decomposition (values, vectors)
 # of the same matrix; when it holds at least k components it is reused directly,
@@ -129,32 +137,37 @@
 
   # A full spectrum always uses eigen(). Avoid loading RSpectra and its
   # dependencies unless a partial solve is possible or it was requested.
-  use_rs <- method == "rspectra" || (method == "auto" && k < d)
-  if (use_rs && !requireNamespace("RSpectra", quietly = TRUE)) {
+  use_rs <- .partial_solver(d, k, method)
+  if ((use_rs || method == "rspectra") && !requireNamespace("RSpectra", quietly = TRUE)) {
     if (method == "rspectra") {
       stop("eig_method = 'rspectra' requires package 'RSpectra'.")
     }
     use_rs <- FALSE
   }
 
-  if (use_rs && k < d) {
+  if (use_rs) {
     opts <- if (fast) list(tol = 1e-4, maxitr = 1000) else list()
     # Avoid absolute solver tolerances distorting tiny voltage covariances.
     magnitude <- max(abs(Sigma))
     if (magnitude == 0) stop("Sigma must be positive-definite.")
-    rs <- RSpectra::eigs_sym(
-      .symmetrize(Sigma) / magnitude,
-      k = k,
-      which = "LM",
-      opts = opts
+    rs <- tryCatch(
+      RSpectra::eigs_sym(.symmetrize(Sigma) / magnitude, k = k,
+                         which = "LM", opts = opts),
+      error = function(e) {
+        if (method == "rspectra") stop(e)
+        NULL
+      }
     )
-    if (length(rs$values) != k || any(!is.finite(rs$values))) {
+    if (length(rs$values) == k && all(is.finite(rs$values)) &&
+        all(is.finite(rs$vectors))) {
+      ord <- order(rs$values, decreasing = TRUE)
+      return(list(values = rs$values[ord] * magnitude,
+                  vectors = rs$vectors[, ord, drop = FALSE], engine = "RSpectra"))
+    }
+    if (method == "rspectra") {
       stop("RSpectra failed to return the requested eigenvalues. Try eig_method = 'base'.")
     }
-    ord <- order(Re(rs$values), decreasing = TRUE)
-    values <- Re(rs$values[ord]) * magnitude
-    vectors <- Re(rs$vectors[, ord, drop = FALSE])
-    return(list(values = values, vectors = vectors, engine = "RSpectra"))
+    # Automatic selection tolerates iterative non-convergence.
   }
 
   eig <- eigen(Sigma, symmetric = TRUE)
@@ -185,32 +198,41 @@
   as.numeric(sample_weight)
 }
 
-# Weighted first/second moments
-.weighted_moments <- function(X, sample_weight = NULL) {
+# Keep the raw moments for older readers. Use the centered cross-product
+# directly for fitting, even when a large DC offset dominates the raw sums.
+.weighted_moments <- function(X, sample_weight = NULL, center = TRUE) {
   n <- nrow(X)
   w <- .validate_sample_weight(sample_weight, n, allow_null = TRUE)
   if (is.null(w)) {
-    return(list(sum_w = n, sum_w2 = n, sum_x = colSums(X), sum_xx = crossprod(X)))
+    sw <- sw2 <- n
+    sum_x <- colSums(X)
+  } else {
+    sw <- sum(w)
+    sw2 <- sum(w ^ 2)
+    sum_x <- colSums(X * w)
   }
-  sw <- sum(w)
-  sw2 <- sum(w ^ 2)
-  xw <- X * w
-  list(
-    sum_w = sw,
-    sum_w2 = sw2,
-    sum_x = colSums(xw),
-    sum_xx = crossprod(X, xw)
-  )
+  mu <- sum_x / sw
+  if (center && is.null(w)) {
+    # Each column of the transpose is one observation. R recycles mu
+    # down that column without expanding it to a second full-sized array.
+    S <- tcrossprod(t(X) - mu)
+  } else {
+    if (center) X <- .center_cols(X, mu)
+    if (!is.null(w)) X <- X * sqrt(w)
+    S <- crossprod(X)
+  }
+  list(sum_w = sw, sum_w2 = sw2, sum_x = sum_x,
+       sum_xx = if (center) S + sw * tcrossprod(mu) else S,
+       scatter = if (center) S, mean = mu)
 }
 
-# Covariance from moments with optional centering
-.cov_from_moments <- function(sum_w, sum_w2, sum_x, sum_xx, center = TRUE) {
-  d <- length(sum_x)
+# Only models saved without centered scatter need the raw-moment fallback.
+.cov_from_moments <- function(sum_w, sum_w2, sum_x, sum_xx, center = TRUE,
+                              scatter = NULL, mu = sum_x / sum_w) {
   if (center) {
-    mu <- sum_x / sum_w
-    scatter <- sum_xx - sum_w * tcrossprod(mu)
+    if (is.null(scatter)) scatter <- sum_xx - sum_w * tcrossprod(mu)
   } else {
-    mu <- rep(0, d)
+    mu <- rep(0, length(sum_x))
     scatter <- sum_xx
   }
   denom <- sum_w - (sum_w2 / sum_w)
@@ -226,13 +248,15 @@
 
 # Empirical covariance with optional sample weights
 .cov_empirical <- function(X, center = TRUE, sample_weight = NULL) {
-  m <- .weighted_moments(X, sample_weight = sample_weight)
+  m <- .weighted_moments(X, sample_weight = sample_weight, center = center)
   cfit <- .cov_from_moments(
     sum_w = m$sum_w,
     sum_w2 = m$sum_w2,
     sum_x = m$sum_x,
     sum_xx = m$sum_xx,
-    center = center
+    center = center,
+    scatter = m$scatter,
+    mu = m$mean
   )
   list(
     cov = cfit$cov,
@@ -241,6 +265,7 @@
     sum_w2 = m$sum_w2,
     sum_x = m$sum_x,
     sum_xx = m$sum_xx,
+    scatter = m$scatter,
     denom = cfit$denom
   )
 }
@@ -560,34 +585,33 @@
   sum(values[seq_len(k_use)]) / denom
 }
 
-# Deterministic sign alignment for eigen/singular vectors
-.fix_component_sign <- function(U, sign_ref = NULL) {
+.align_sign_reference <- function(ref, d, channels) {
+  if (!is.matrix(ref) || !is.numeric(ref) || any(!is.finite(ref)) ||
+      nrow(ref) != d || !ncol(ref)) {
+    stop("sign_reference (sign_ref) must be a finite numeric matrix with nrow equal to the channel count and ncol >= 1.")
+  }
+  labels <- .validate_channel_names(rownames(ref), "sign_reference")
+  idx <- .channel_order(labels, channels, "sign_reference")
+  if (is.null(idx)) ref else ref[idx, , drop = FALSE]
+}
+
+# Fix signs by the first largest coefficient unless a reference resolves them.
+.fix_component_sign <- function(U, sign_ref = NULL, channels = rownames(U)) {
   if (!is.matrix(U)) stop("U must be a matrix.")
   k <- ncol(U)
   if (k == 0L) return(U)
 
+  anchors <- max.col(t(abs(U)), ties.method = "first")
+  flip <- U[cbind(anchors, seq_len(k))] < 0
   if (!is.null(sign_ref)) {
-    if (!is.matrix(sign_ref)) stop("sign_ref must be a matrix.")
-    if (nrow(sign_ref) != nrow(U)) {
-      stop("sign_ref must have the same number of rows as U.")
-    }
+    sign_ref <- .align_sign_reference(sign_ref, nrow(U), channels)
+    j <- seq_len(min(k, ncol(sign_ref)))
+    dots <- colSums(U[, j, drop = FALSE] * sign_ref[, j, drop = FALSE])
+    resolved <- is.finite(dots) & abs(dots) > .Machine$double.eps
+    flip[j[resolved]] <- dots[resolved] < 0
   }
-
-  s <- rep(1, k)
-  for (j in seq_len(k)) {
-    if (!is.null(sign_ref) && j <= ncol(sign_ref)) {
-      dotv <- sum(U[, j] * sign_ref[, j])
-      if (is.finite(dotv) && abs(dotv) > .Machine$double.eps) {
-        s[j] <- if (dotv >= 0) 1 else -1
-        next
-      }
-    }
-
-    idx <- which.max(abs(U[, j]))
-    anchor <- U[idx, j]
-    s[j] <- if (anchor >= 0) 1 else -1
-  }
-  sweep(U, 2, s, "*")
+  if (any(flip)) U[, flip] <- -U[, flip, drop = FALSE]
+  U
 }
 
 # Apply covariance shrinkage toward a target.
@@ -621,10 +645,9 @@
 }
 
 # Subtract a per-column vector from every row without sweep() overhead.
-# rep(mu, each = n) lays mu out in column-major order to match X.
+# Integer repetition counts lay mu out in column-major order to match X.
 .center_cols <- function(X, mu) {
-  n <- nrow(X)
-  X - rep(mu, each = n)
+  X - rep.int(mu, rep.int(nrow(X), length(mu)))
 }
 
 # Reuse the same coordinate order for every trial and for the inverse map.
@@ -662,6 +685,14 @@
 # symmetric matrix is treated as PD when its smallest eigenvalue exceeds
 # .PD_REL_TOL times its largest (i.e. condition number below ~1 / .PD_REL_TOL).
 .PD_REL_TOL <- 1e-14
+
+# A tiny skew in low-variance channels can be large on the correlation
+# scale. Validate on the scale used by both chol() and eigen().
+.correlation_target <- function(S) {
+  R <- stats::cov2cor(S)
+  .check_symmetric_pd(R, require_pd = FALSE, return_eigen = FALSE)
+  R
+}
 
 # Sufficient test for PSD when only a yes/no decision is needed. The caller
 # supplies finite, symmetric matrices of one size. For p channels, p * max|C|

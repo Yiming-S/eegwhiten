@@ -88,6 +88,7 @@ print.whiten_model <- function(x, ...) {
 #' @export
 #' @method summary whiten_model
 summary.whiten_model <- function(object, data = NULL, Z = NULL, ...) {
+  .ew_check(object)
   if (!inherits(object, "whiten_model")) {
     stop("object must be a 'whiten_model' object.")
   }
@@ -188,6 +189,7 @@ print.summary.whiten_model <- function(x, ...) {
 #' @export
 #' @method plot whiten_model
 plot.whiten_model <- function(x, data = NULL, Z = NULL, main = NULL, ...) {
+  .ew_check(x)
   if (!inherits(x, "whiten_model")) stop("x must be a 'whiten_model' object.")
 
   if (is.null(Z)) {

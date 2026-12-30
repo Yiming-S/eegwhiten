@@ -22,7 +22,9 @@ reuse the tolerance of \code{V}, falling back to \code{1e-12}.}
 \item{convention}{Upper-triangle order as in \code{\link{tangent_space}}.
 Defaults to the stored order or \code{"R"} for an unmarked input.
 When subsetting drops attributes or importing vectors from Python,
-explicitly supply both the reference and the original convention.}
+explicitly supply both the reference and the original convention.
+A fitted \code{\link{fit_tangent_space}} model keeps both for
+\code{\link{inverse_tangent}}.}
 }
 \value{
 A list of \code{[p x p]} SPD matrices.
@@ -46,6 +48,7 @@ max(abs(covs_rec[[1]] - covs[[1]]))
 Other riemannian:
 \code{\link{epoch_covariances}()},
 \code{\link{fit_cov_subspace}()},
+\code{\link{fit_tangent_space}()},
 \code{\link{riemann_distance}()},
 \code{\link{spd_mean}()},
 \code{\link{tangent_space}()}
