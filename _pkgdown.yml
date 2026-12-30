@@ -18,18 +18,39 @@ authors:
 
 navbar:
   structure:
-    left: [reference, intro, news, citation, project]
+    left: [intro, tutorials, reference, news, citation, project]
     right: [search, github, lightswitch]
   components:
     intro:
       text: Get started
       href: articles/eegwhiten-intro.html
+    tutorials:
+      text: Tutorials
+      href: articles/index.html
     citation:
       text: Cite
       href: authors.html#citation
     project:
       text: Project
       href: https://yimings.com.cn/portfolio/2024-r-package-eegwhiten/
+
+articles:
+- title: Choosing a workflow
+  contents:
+  - eegwhiten-intro
+  - articles/compare-eeg-tools
+- title: Whitening EEG signals in R
+  contents:
+  - articles/whiten-eeg-in-r
+  - articles/prevent-data-leakage
+  - articles/robust-covariance
+  - articles/pca-signs
+  - articles/online-whitening
+- title: Working with trial covariances
+  contents:
+  - articles/euclidean-alignment
+  - articles/rank-deficient-eeg
+  - articles/eeg-tangent-space
 
 reference:
 - title: Whitening models & transforms

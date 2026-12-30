@@ -1,0 +1,101 @@
+---
+title: "Why PCA signs flip across EEG sessions"
+description: >-
+  Use sign_reference in eegwhiten to align PCA directions across two EEG
+  calibrations in R. Check the signed scores, covariance and component order.
+output: rmarkdown::html_document
+---
+
+If a principal component reverses polarity between EEG sessions, first
+check the signs of the fitted directions. Both \(u\) and \(-u\) are
+eigenvectors for the same eigenvalue. Flipping the direction reverses
+the component scores while leaving their power unchanged. This matters
+when averaging signed waveforms or feeding scores to a classifier.
+
+## Reproduce a sign flip with two electrodes
+
+The two simulated calibration recordings contain the same 10 Hz and
+20 Hz signals. Only the amplitude of the 10 Hz contribution at C3 changes.
+The channel order is identical in both sessions.
+
+```{r sessions}
+library(eegwhiten)
+
+time <- (0:255) / 256
+mu <- sin(2 * pi * 10 * time)
+beta <- cos(2 * pi * 20 * time)
+session <- function(gain) {
+  cbind(C3 = gain * mu + 0.5 * beta,
+        C4 = -mu + 0.5 * beta)
+}
+a <- session(1.1)
+b <- session(0.9)
+fit_a <- whiten_model(a, method = "PCA", lambda = 0)
+fit_b <- whiten_model(b, method = "PCA", lambda = 0)
+directions <- cbind(A = fit_a$U[, 1], B = fit_b$U[, 1])
+rownames(directions) <- colnames(a)
+round(directions, 3)
+```
+
+By default, `eegwhiten` makes the largest absolute coefficient in each
+eigenvector positive. For the first component, C3 has the largest absolute
+coefficient in session A and C4 takes its place in B. Because their
+coefficients have opposite signs, this small amplitude change reverses
+the orientation of the first component. The [PCA whitening
+derivation](https://yimings.com.cn/algorithm-pca-whitening/) shows how
+each eigenvector becomes a row of the whitening matrix.
+
+## Orient the new fit using the previous calibration
+
+Pass the **channels by components** matrix of eigenvectors from A to
+`sign_reference`. Put the channels of B in the same order before fitting.
+Compare corresponding unit vectors using their dot products. A value
+near -1 means nearly opposite directions and a value near +1 means
+nearly parallel directions.
+
+```{r align}
+aligned <- whiten_model(b, method = "PCA", lambda = 0,
+                        sign_reference = fit_a$U)
+agreement <- rbind(
+  before = diag(crossprod(fit_a$U, fit_b$U)),
+  after = diag(crossprod(fit_a$U, aligned$U))
+)
+colnames(agreement) <- c("PC1", "PC2")
+round(agreement, 3)
+stopifnot(agreement[1, 1] < -0.99, all(agreement[2, ] > 0.99))
+```
+
+If you start from a covariance matrix, the same reference is available
+from `PCA(cov(a), return_decomp = TRUE)$decomp$U`. Use it with
+`whiten_fit()` when you only need the whitening matrix.
+
+```{r covariance}
+reference <- PCA(cov(a), return_decomp = TRUE)$decomp$U
+w <- whiten_fit(cov(b), method = "PCA", sign_reference = reference)
+stopifnot(max(abs(w - aligned$W)) < 1e-10)
+```
+
+## Check what changed in the scores
+
+```{r verify}
+before <- predict(fit_b, b)
+after <- predict(aligned, b)
+checks <- c(PC1_sign_error = max(abs(before[, 1] + after[, 1])),
+            PC2_change = max(abs(before[, 2] - after[, 2])),
+            covariance_change = max(abs(cov(before) - cov(after))))
+signif(checks, 3)
+stopifnot(all(checks < 1e-10))
+```
+
+PC1 reverses, PC2 stays fixed and the covariance agrees to numerical
+precision. A dot product close to zero warrants a different check.
+Inspect `abs(crossprod(fit_a$U, fit_b$U))` for large off-diagonal entries.
+Components can change order, and directions with nearly equal eigenvalues
+can rotate within their shared subspace. `sign_reference` compares columns
+by position and changes signs only.
+
+This example assumes separate calibration data for each session. To use
+a fixed transform on unseen trials, [predict with the original
+model](prevent-data-leakage.html). For background on the sign ambiguity,
+see Bro, Acar and Kolda, [Resolving the sign ambiguity in the singular
+value decomposition](https://doi.org/10.1002/cem.1122).

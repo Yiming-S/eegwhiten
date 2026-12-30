@@ -1,0 +1,111 @@
+---
+title: "Euclidean alignment for cross-session EEG classification in R"
+description: >-
+  Fit Euclidean alignment on unlabeled EEG calibration trials with eegwhiten.
+  Reuse the fitted transform and classify later motor imagery trials in R.
+output: rmarkdown::html_document
+---
+
+How can a motor imagery classifier trained yesterday use a short, unlabeled
+recording today? Fit one alignment transform for the training session and a
+second one for today's calibration trials. Keep both the classifier and the
+second transform fixed when predicting the remaining trials.
+
+## Simulate a change in channel gain
+
+Each trial is a matrix with 128 time samples in rows and three EEG channels
+in columns. A synthetic 10 Hz rhythm has a different amplitude at C3 and C4
+for each class. The second session changes the gain at those channels.
+
+```{r ea-sessions}
+library(eegwhiten)
+set.seed(103)
+
+simulate_session <- function(labels, gain) {
+  lapply(labels, function(side) {
+    t <- (0:127) / 128
+    rhythm <- sin(2 * pi * 10 * t + runif(1, 0, 2 * pi))
+    amplitude <- if (side == "left") c(1.0, 0.3, 0.5) else c(0.5, 0.3, 1.0)
+    x <- matrix(rnorm(128 * 3), 128, 3) + outer(rhythm, amplitude)
+    colnames(x) <- c("C3", "Cz", "C4")
+    sweep(x, 2, gain, "*")
+  })
+}
+
+y_train <- sample(rep(c("left", "right"), 20))
+y_day2 <- sample(rep(c("left", "right"), 16))
+day1 <- simulate_session(y_train, c(1, 1, 1))
+day2 <- simulate_session(y_day2, c(1.5, 1, 0.8))
+calibration <- 1:12
+evaluation <- 13:32
+```
+
+## Fit one reference per session
+
+Use `mean_method = "euclid"` for the arithmetic mean of the trial
+covariances. The default in `euclidean_alignment()` is log-Euclidean.
+With the arithmetic mean and no shrinkage or trimming, the aligned fitting
+trials have identity covariance **on average**. Individual trials can
+still differ in power, which is the signal our classifier will use.
+
+```{r ea-references}
+align <- function(trials) {
+  euclidean_alignment(trials, input = "raw", mean_method = "euclid")
+}
+source_fit <- align(day1)
+target_fit <- align(day2[calibration])
+held_out <- predict(target_fit$model, day2[evaluation])
+
+mean_cov <- function(trials) Reduce("+", lapply(trials, cov)) / length(trials)
+aligned_mean <- mean_cov(target_fit$aligned)
+round(aligned_mean, 3)
+stopifnot(max(abs(aligned_mean - diag(3))) < 1e-10,
+          max(abs(mean_cov(source_fit$aligned) - diag(3))) < 1e-10)
+```
+
+By default, `predict()` subtracts each complete trial's channel means and
+applies the stored inverse square root of the calibration covariance. A new
+batch of trials need not have identity mean covariance. Check that predicting
+one trial by itself gives the same result as predicting it in a batch.
+
+```{r ea-one-trial}
+first <- predict(target_fit$model, day2[[evaluation[1]]])
+stopifnot(isTRUE(all.equal(first, held_out[[1]])))
+round(diag(mean_cov(held_out)), 3)
+```
+
+## Classify the held-out trials
+
+Use log channel variances as features. Compute a centroid for each class
+from the aligned training trials, then choose the nearest centroid by
+squared Euclidean distance. The labels from day two enter only when scoring
+the predictions.
+
+```{r ea-classification}
+features <- function(trials) {
+  t(vapply(trials, function(x) log(diag(cov(x))), numeric(ncol(trials[[1]]))))
+}
+train <- features(source_fit$aligned)
+test <- features(held_out)
+classes <- sort(unique(y_train))
+centroids <- vapply(classes, function(k) {
+  colMeans(train[y_train == k, , drop = FALSE])
+}, numeric(ncol(train)))
+predicted <- apply(test, 1, function(x) {
+  classes[which.min(colSums(sweep(centroids, 1, x, "-")^2))]
+})
+stopifnot(length(predicted) == length(evaluation), all(predicted %in% classes))
+table(actual = y_day2[evaluation], predicted = predicted)
+```
+
+This confusion matrix describes the simulated gain change. For recordings
+from participants, specify the calibration window in advance and score only
+later trials. Fitting on all of day two would require access to future EEG.
+Whitening each trial separately would also remove the channel variance
+differences used by this classifier.
+
+[He and Wu (2020)](https://doi.org/10.1109/TBME.2019.2913914) developed
+Euclidean alignment for transfer between subjects. Here the two sessions
+play the role of the two domains. See also
+[preventing data leakage](prevent-data-leakage.html) and
+[tangent-space features](eeg-tangent-space.html).

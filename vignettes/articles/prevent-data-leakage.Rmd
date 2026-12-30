@@ -1,0 +1,103 @@
+---
+title: "How to prevent data leakage in EEG preprocessing"
+description: >-
+  Fit EEG whitening inside each training fold in R. Test whether changing
+  future trials alters an earlier prediction and check named channel matching.
+output: rmarkdown::html_document
+---
+
+Can a whitening step leak information without using class labels? Yes.
+A mean or covariance estimated from an entire recording uses observations
+that can fall in the test set. To evaluate a model on a new EEG session
+without calibration, split the sessions first, fit `whiten_model()` on the
+training data and call `predict()` on the held-out trials.
+
+## Hold out a whole session
+
+Each row below contains one simulated log-power feature per electrode
+for one trial. The second session has a higher mean at C3. We keep all
+40 of its trials together to represent a new recording day.
+
+```{r split}
+library(eegwhiten)
+
+set.seed(23)
+make_session <- function(n, shift) {
+  shared <- rnorm(n)
+  cbind(C3 = shared + rnorm(n) + shift,
+        Cz = 0.7 * shared + rnorm(n),
+        C4 = -0.3 * shared + rnorm(n))
+}
+train <- make_session(120, 0)
+test <- make_session(40, 2)
+
+fit <- whiten_model(train, method = "ZCA")
+z_train <- predict(fit, train)
+z_test <- predict(fit, test)
+round(rbind(training = colMeans(z_train), test = colMeans(z_test)), 3)
+stopifnot(max(abs(fit$center - colMeans(train))) < 1e-10)
+```
+
+The training means are close to zero after whitening. The held-out mean
+shift remains visible because `predict()` uses the training center and
+weights. A classifier trained on `z_train` receives `z_test` in the same
+coordinate system.
+
+## Test whether the first trial depends on the future
+
+Change C3 in trials 2 through 40 while keeping trial 1 fixed. The function
+below measures the largest change in any output for trial 1. Run it once
+with the stored training mean and once with the mean of the entire test batch.
+
+```{r future}
+changed <- test
+changed[-1, "C3"] <- changed[-1, "C3"] + 4
+first_change <- function(use_batch) {
+  a <- predict(fit, test, self_center = use_batch)
+  b <- predict(fit, changed, self_center = use_batch)
+  max(abs(a[1, ] - b[1, ]))
+}
+change <- c(training_mean = first_change(FALSE),
+            batch_mean = first_change(TRUE))
+round(change, 3)
+stopifnot(change[1] < 1e-10, change[2] > 1)
+```
+
+Only the batch-centered prediction changes. With `self_center = TRUE`,
+the whole batch must be available before you predict its first trial.
+This is an offline protocol. For one trial at a time, leave the default
+`self_center = FALSE` in place. For a system that adapts after each
+prediction, see [online EEG whitening](online-whitening.html).
+
+## Check channel order at the session boundary
+
+If the recorder exports channels in a different order, keep unique channel
+names on both matrices. The model can then match them before multiplying
+by its whitening matrix. Test this with the first trial alone.
+
+```{r channels}
+first <- test[1, c("C4", "C3", "Cz"), drop = FALSE]
+single <- predict(fit, first)
+max_difference <- max(abs(single[1, ] - z_test[1, ]))
+max_difference
+stopifnot(max_difference < 1e-10)
+```
+
+When either matrix lacks names, the package uses column position. Verify
+the channel order explicitly in that case. A missing electrode requires
+a consistent channel set across sessions before fitting.
+
+## Repeat the fit in every validation fold
+
+For cross-session evaluation, hold out complete sessions. For evaluation
+on new participants, hold out complete participants. Keep windows from
+the same trial together. Within each outer training set, choose the
+whitening method and hyperparameters using training data alone, refitting
+preprocessing in every inner fold. Refit the chosen pipeline on the outer
+training set before scoring its held-out data.
+
+For examples involving spatial filters and feature selection, see
+[Train/Test-Safe EEG Feature Extraction](https://yimings.com.cn/train-test-safe-eeg-feature-extraction/).
+Moscovich and Rosset explain how learning preprocessing steps before
+splitting the data can bias performance estimates in
+[On the Cross-Validation Bias due to Unsupervised Preprocessing](https://doi.org/10.1111/rssb.12537).

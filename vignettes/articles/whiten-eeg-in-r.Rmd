@@ -1,0 +1,113 @@
+---
+title: "How to whiten EEG data in R with PCA, ZCA or Cholesky"
+description: >-
+  Compare PCA, ZCA and Cholesky whitening in eegwhiten. Inspect the channel
+  weights, check the output covariance and reconstruct a simulated EEG recording.
+output: rmarkdown::html_document
+---
+
+Which whitening method should you use for a multichannel EEG recording?
+Choose **PCA** to keep a smaller set of components, **ZCA** to keep the
+outputs close to the original channels, or **Cholesky** when channel order
+has a specific meaning. All three can give the same output covariance while
+producing different waveforms.
+
+## Fit three transforms to one recording
+
+In `eegwhiten`, give `whiten_model()` a matrix with observations in rows
+and channels in columns. Here each row is one time sample. Three simulated
+electrodes share a 10 Hz oscillation with different amplitudes and polarities.
+We whiten across channels. Temporal correlations can remain within each
+output waveform.
+
+```{r simulate}
+library(eegwhiten)
+
+set.seed(41)
+time <- (0:511) / 256
+rhythm <- sin(2 * pi * 10 * time)
+x <- cbind(C3 = 2 * rhythm + rnorm(512),
+           Cz = rhythm + rnorm(512),
+           C4 = -rhythm + rnorm(512))
+round(cor(x), 2)
+```
+
+The sample covariance here has full rank. Set `lambda = 0` to whiten
+that covariance directly. The default `lambda = "auto"` applies shrinkage,
+which changes the covariance used to fit the transform.
+
+```{r compare}
+methods <- c("PCA", "ZCA", "Cholesky")
+fits <- lapply(methods, function(m) whiten_model(x, method = m, lambda = 0))
+names(fits) <- methods
+scores <- lapply(fits, predict, newdata = x)
+
+first_filter <- vapply(fits, function(fit) fit$W[1, ], numeric(3))
+rownames(first_filter) <- colnames(x)
+round(first_filter, 3)
+```
+
+Read each column as the weights for the first output waveform. After
+subtracting the training means, multiply each electrode by its weight
+and sum across electrodes. This gives the first column of the score
+matrix for that method.
+
+* **PCA** projects onto the direction of greatest sample variance and
+  scales it to unit variance. Subsequent directions follow in descending
+  order of their original variance.
+* **ZCA** uses a symmetric transform. Among full-rank whitening transforms
+  it minimizes the total squared change from the centered input. Each
+  output can still mix several electrodes.
+* **Cholesky** standardizes C3 first. It then removes the linear contribution
+  of preceding channels from each successive channel and scales the residual.
+  Changing the order at fit time changes which channel comes first.
+
+## Check covariance and recover the inputs
+
+For a fitted covariance \(S\), the whitening matrix \(W\) satisfies
+\(W S W^{\mathsf{T}} = I\). With this unregularized fit on the same data,
+we can check the identity directly with `cov()`. The second check measures
+the largest reconstruction error across all samples and electrodes.
+
+```{r verify}
+errors <- vapply(methods, function(m) {
+  z <- scores[[m]]
+  restored <- unwhiten(fits[[m]], z)
+  c(covariance = max(abs(cov(z) - diag(3))),
+    reconstruction = max(abs(restored - x)))
+}, numeric(2))
+signif(errors, 3)
+stopifnot(all(errors < 1e-10))
+```
+
+The errors are close to floating-point precision. Evaluate decoding
+performance separately on held-out trials. For a new recording, [apply the stored
+model](prevent-data-leakage.html) and measure the remaining covariance.
+Different recording conditions can shift the result away from the identity.
+
+## What changes when you drop a component?
+
+```{r reduce}
+two <- whiten_model(x, method = "PCA", n_comp = 2, lambda = 0)
+z <- predict(two, x)
+rmse <- sqrt(mean((unwhiten(two, z) - x)^2))
+c(outputs = ncol(z), reconstruction_rmse = rmse)
+stopifnot(ncol(z) == 2L, max(abs(cov(z) - diag(2))) < 1e-10, rmse > 0)
+```
+
+Both retained components still have unit variance, but the discarded
+direction carries information that `unwhiten()` cannot recover. If average
+referencing has already removed a direction, check the [effective EEG
+rank](rank-deficient-eeg.html) before fitting a full transform.
+
+## Further reading
+
+Yiming Shen derives the filters used in the package for
+[PCA](https://yimings.com.cn/algorithm-pca-whitening/),
+[ZCA](https://yimings.com.cn/algorithm-zca-whitening/) and
+[Cholesky](https://yimings.com.cn/algorithm-cholesky-whitening/).
+The [SVD derivation](https://yimings.com.cn/algorithm-svd-whitening/)
+explains why PCA and SVD whitening agree for a positive definite covariance.
+
+For the mathematical criteria behind these choices, see Kessy, Lewin and
+Strimmer, [Optimal Whitening and Decorrelation](https://doi.org/10.1080/00031305.2016.1277159).

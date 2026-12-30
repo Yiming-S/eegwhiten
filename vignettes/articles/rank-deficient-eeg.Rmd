@@ -1,0 +1,98 @@
+---
+title: "Handling rank-deficient EEG covariance after average referencing in R"
+description: >-
+  Diagnose rank loss after common average referencing, fit a shared covariance
+  subspace with eegwhiten and whiten held-out EEG trials in reduced coordinates.
+output: rmarkdown::html_document
+---
+
+Why does a covariance matrix become singular after common average
+referencing, even with hundreds of samples? Subtracting the mean across
+channels at every time point forces the channels to sum to zero. With
+six channels, at most five independent directions remain. Use
+`fit_cov_subspace()` to find those directions in the training set, then
+reuse them to whiten new trials.
+
+## Identify the shared null direction
+
+Simulate 16 trials with six channels and 256 samples. Average referencing
+acts across channels. The default centering in `epoch_covariances()` acts
+over time within each channel. These operations serve separate purposes.
+
+```{r rank-reference}
+library(eegwhiten)
+set.seed(105)
+X <- array(rnorm(16 * 6 * 256), c(16, 6, 256),
+           dimnames = list(NULL, c("F3", "F4", "C3", "C4", "P3", "P4"), NULL))
+average <- apply(X, c(1, 3), mean)
+X_avg <- sweep(X, c(1, 3), average, "-")
+covs <- epoch_covariances(X_avg)
+train <- covs[1:12]
+test <- covs[13:16]
+
+eigenvalues <- eigen(train[[1]], symmetric = TRUE, only.values = TRUE)$values
+signif(eigenvalues, 4)
+stopifnot(max(abs(rowSums(train[[1]]))) < 1e-10)
+```
+
+The eigenvalue near zero corresponds to the direction that weights every
+channel equally. Its inverse square root is undefined at zero and unstable
+near zero. Adding more samples cannot reverse this constraint.
+
+## Fit one basis and check every trial
+
+`fit_cov_subspace()` uses the leading eigenvectors of the mean training
+covariance. For the fitted basis $U$, `predict()` computes $U^T C U$ for
+each covariance $C$. Both fitting and prediction check that every reduced
+covariance is positive definite at the selected tolerance.
+
+```{r rank-fit}
+subspace <- fit_cov_subspace(train)
+print(subspace)
+train_reduced <- predict(subspace, train)
+test_reduced <- predict(subspace, test)
+stopifnot(subspace$rank == 5L, min(subspace$min_eigenvalues) > 0)
+```
+
+Fitting a separate basis to each trial would let the component axes
+change between trials. Here every trial uses the same five coordinates.
+The basis also lets us return to channel coordinates and check how much
+of the original, average-referenced covariance we retained.
+
+```{r rank-lift}
+lifted <- lift_cov_subspace(subspace, test_reduced)
+errors <- mapply(function(a, b) max(abs(a - b)), lifted, test)
+max(errors)
+stopifnot(max(errors) < 1e-10)
+```
+
+The small error is expected because every simulated trial shares the same
+null direction. Choosing a smaller rank would also discard directions
+with nonzero variance. Lifting cannot recover their contribution.
+
+## Whiten in the five-dimensional subspace
+
+Estimate the arithmetic mean of the reduced training covariances and use
+its inverse square root for all trials. Only the mean of the aligned
+training covariances is constrained to equal the identity.
+
+```{r rank-align}
+fit <- euclidean_alignment(train_reduced, input = "cov", mean_method = "euclid")
+aligned_test <- predict(fit$model, test_reduced)
+aligned_mean <- Reduce("+", fit$aligned) / length(fit$aligned)
+round(diag(aligned_test[[1]]), 3)
+stopifnot(max(abs(aligned_mean - diag(subspace$rank))) < 1e-10,
+          length(aligned_test) == length(test))
+```
+
+If a projected trial still fails the positive-definiteness check, inspect
+flat channels, missing samples and changes in the montage. Trials can
+lose *different* directions, so the mean covariance alone cannot certify
+each trial's rank. Choose any lower rank using training data. When short
+epochs limit rank, [covariance shrinkage](robust-covariance.html) offers
+another option by assigning variance to weak directions.
+
+[Sabbagh et al. (2020)](https://doi.org/10.1016/j.neuroimage.2020.116893)
+discuss rank reduction for covariance-based MEG and EEG modeling. For a
+feature table, pass `train_reduced` and `test_reduced` to the
+[tangent-space workflow](eeg-tangent-space.html).

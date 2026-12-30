@@ -13,7 +13,8 @@
 <!-- badges: end -->
 
 [Documentation](https://yiming-s.github.io/eegwhiten/) ·
-[Tutorial](https://yiming-s.github.io/eegwhiten/articles/eegwhiten-intro.html) ·
+[Get started](https://yiming-s.github.io/eegwhiten/articles/eegwhiten-intro.html) ·
+[Tutorials](https://yiming-s.github.io/eegwhiten/articles/index.html) ·
 [Function Reference](https://yiming-s.github.io/eegwhiten/reference/) ·
 [Citation](#citation) ·
 [Project Overview](https://yimings.com.cn/portfolio/2024-r-package-eegwhiten/)
@@ -42,7 +43,47 @@ To compare domain adaptation methods on EEG feature matrices, see
 [DA4BCI for R](https://yiming-s.github.io/DA4BCI/) and
 [DA4BCI for Python](https://yiming-s.github.io/DA4BCI-Python/).
 
+## EEG tutorials in R
+
+Each example generates its own data and checks the result in R.
+
+| Question | Worked example |
+|:---|:---|
+| Which coordinates should I use? | [PCA, ZCA and Cholesky whitening](https://yiming-s.github.io/eegwhiten/articles/whiten-eeg-in-r.html) |
+| Can future trials affect a prediction? | [Preventing data leakage](https://yiming-s.github.io/eegwhiten/articles/prevent-data-leakage.html) |
+| How can I use unlabeled calibration trials? | [Cross-session Euclidean alignment](https://yiming-s.github.io/eegwhiten/articles/euclidean-alignment.html) |
+| Why did average referencing reduce the rank? | [A shared covariance subspace](https://yiming-s.github.io/eegwhiten/articles/rank-deficient-eeg.html) |
+| How do I get one feature vector per trial? | [Riemannian tangent-space mapping](https://yiming-s.github.io/eegwhiten/articles/eeg-tangent-space.html) |
+| How do outliers affect covariance? | [Tyler estimation and shrinkage](https://yiming-s.github.io/eegwhiten/articles/robust-covariance.html) |
+| Why did a component reverse polarity? | [Aligning PCA signs across sessions](https://yiming-s.github.io/eegwhiten/articles/pca-signs.html) |
+| How do I adapt to a changing signal? | [Online whitening with forgetting](https://yiming-s.github.io/eegwhiten/articles/online-whitening.html) |
+
+[Compare eegwhiten, whitening, CovTools and pyRiemann](https://yiming-s.github.io/eegwhiten/articles/compare-eeg-tools.html)
+by the data each function accepts, the result it returns and the quantities
+you need for the next recording.
+
 ## Installation
+
+### Version 1.1.0
+
+Install the [tagged release](https://github.com/Yiming-S/eegwhiten/releases/tag/v1.1.0)
+to reproduce the tutorials.
+
+```r
+if (!requireNamespace("remotes", quietly = TRUE)) install.packages("remotes")
+remotes::install_github("Yiming-S/eegwhiten", ref = "v1.1.0", upgrade = "never")
+```
+
+The [R-universe registry](https://github.com/Yiming-S/yiming-s.r-universe.dev/blob/main/packages.json)
+tracks the same release. To install from R-universe and resolve dependencies
+from CRAN, run the following in R.
+
+```r
+install.packages("eegwhiten", repos = c(
+  "https://yiming-s.r-universe.dev",
+  "https://cloud.r-project.org"
+))
+```
 
 To install from a source archive, run the following command in the
 directory containing the archive. R's package installer needs `withr`

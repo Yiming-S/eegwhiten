@@ -1,0 +1,125 @@
+---
+title: "Robust covariance estimation for noisy EEG signals in R"
+description: >-
+  Compare Tyler, regularized Tyler, OAS and Ledoit-Wolf covariance estimates
+  for EEG whitening in R. Check a noisy calibration sample and a short window.
+output: rmarkdown::html_document
+---
+
+Should you use shrinkage or a robust estimator when a few EEG samples have
+large amplitudes? In `eegwhiten`, you can keep the ZCA transform fixed as
+your choice of method and change how `whiten_model()` estimates covariance.
+
+* **Short recordings.** Oracle approximating shrinkage (OAS) and Ledoit-Wolf
+  (LW) shrink sample covariance toward a scaled identity matrix by default.
+  This lifts small eigenvalues when the shrinkage intensity is positive
+  and the signal has nonzero variance. Large observations still enter the
+  sample covariance.
+* **Large transients.** Tyler's estimator gives less influence to the
+  magnitude of each centered observation when estimating the shape of the
+  scatter matrix. Regularized Tyler adds shrinkage at every iteration.
+  Both estimators in `eegwhiten` use the sample mean for centering, so an
+  extreme transient can still move the center.
+
+## Contaminate only the calibration data
+
+Simulate six correlated channels in arbitrary units. Each row is a time
+sample. Add four large excursions to the first channel during calibration.
+Keep a separate clean block to measure how the fitted transforms affect
+new data.
+
+```{r noisy-calibration}
+library(eegwhiten)
+set.seed(417)
+p <- 6L
+mix <- chol(toeplitz(0.6^(0:(p - 1))))
+simulate_block <- function(n) matrix(rnorm(n * p), n, p) %*% mix
+calibration <- simulate_block(240)
+calibration[c(24, 80, 141, 210), 1] <-
+  calibration[c(24, 80, 141, 210), 1] + c(35, -35, 30, -30)
+held_out <- simulate_block(1000)
+```
+
+## Compare the fitted covariance and the held-out result
+
+For channel one, compare the variance each model assigns during fitting
+with the variance after transforming the clean block. For all channels,
+measure the Frobenius distance from the output covariance to the identity.
+Dividing by the norm of the identity makes the error relative.
+
+```{r compare-estimators}
+fit <- function(...) whiten_model(calibration, method = "ZCA", ...)
+models <- list(
+  sample = fit(lambda = 0),
+  OAS = fit(lambda = "auto", lambda_method = "oas"),
+  LW = fit(lambda = "auto", lambda_method = "lw"),
+  Tyler = fit(cov_estimator = "tyler", lambda = 0),
+  regularized_Tyler = fit(cov_estimator = "regularized_tyler", lambda = 0.2)
+)
+stopifnot(models$Tyler$tyler_converged,
+          models$regularized_Tyler$tyler_converged)
+
+measure <- function(m) {
+  output_cov <- cov(predict(m, held_out))
+  fitted_cov <- m$W %*% m$cov %*% t(m$W)
+  stopifnot(max(abs(fitted_cov - diag(p))) < 1e-8)
+  c(lambda = m$lambda, input_var1 = m$cov[1, 1],
+    output_var1 = output_cov[1, 1],
+    relative_error = norm(output_cov - diag(p), "F") / sqrt(p))
+}
+scores <- t(vapply(models, measure, numeric(4)))
+stopifnot(all(is.finite(scores)))
+round(scores, 3)
+```
+
+The sample estimate assigns a large variance to channel one. Its whitener
+then suppresses that channel on the clean block. The Tyler fits give
+output variances closer to one in this simulation. All five transforms
+whiten their own fitted covariance to numerical precision. Testing that
+identity alone would miss the effect of the transients.
+
+The spikes here have opposite signs and cancel in the mean. Real artifacts
+can shift the mean or repeatedly affect the same spatial direction. Inspect
+the recordings and compare estimators across held-out sessions. If you
+select a model using those comparisons, reserve a separate session for the
+final evaluation.
+
+## What if there are fewer samples than channels?
+
+With four centered observations, the empirical covariance has rank at
+most three. Fit a regularized Tyler model and check its convergence and
+smallest eigenvalue before applying it to another block.
+
+```{r short-window}
+short <- calibration[1:4, ]
+m <- whiten_model(short, method = "ZCA",
+                  cov_estimator = "regularized_tyler", lambda = 0.4)
+smallest <- min(eigen(m$cov, symmetric = TRUE, only.values = TRUE)$values)
+stopifnot(m$tyler_converged, smallest > 0)
+c(sample_rank = qr(cov(short))$rank, fitted_rank = qr(m$cov)$rank,
+  iterations = m$tyler_iterations, min_eigenvalue = round(smallest, 3))
+```
+
+Regularization makes this matrix invertible. The added directions reflect
+the model assumption. For a known zero direction caused by average
+referencing, consider a [shared subspace](rank-deficient-eeg.html).
+
+Both Tyler options require `center = TRUE` and a numeric `lambda`.
+For `"regularized_tyler"`, use a value greater than zero and at most one
+with `shrink_target = "identity"`. For `"tyler"`, shrinkage is applied
+once after the iteration. The values above illustrate the two mechanisms.
+Choose the intensity on training data. For per-trial matrices from an EEG
+array, `epoch_covariances()` offers regularized Tyler and empirical
+estimation. Its automatic shrinkage option uses LW.
+
+## Methods and further reading
+
+* [Tyler (1987)](https://doi.org/10.1214/aos/1176350263) develops the
+  scatter estimator. [Chen, Wiesel and Hero (2011)](https://doi.org/10.1109/TSP.2011.2138698)
+  describe the regularized iteration.
+* [Ledoit and Wolf (2004)](https://doi.org/10.1016/S0047-259X%2803%2900096-4)
+  and [Chen et al. (2010)](https://doi.org/10.1109/TSP.2010.2053029)
+  derive shrinkage estimators.
+* See [how to prevent data leakage](prevent-data-leakage.html) when
+  selecting a transform and [how to whiten EEG in R](whiten-eeg-in-r.html)
+  for the choice of whitening method.

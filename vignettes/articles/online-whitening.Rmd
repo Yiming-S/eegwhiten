@@ -1,0 +1,123 @@
+---
+title: "Online EEG whitening for streaming BCI data in R"
+description: >-
+  Apply an EEG whitening model to incoming data, update it with
+  whiten_model_update() and verify the effect of exponential forgetting
+  against a weighted batch fit in R.
+output: rmarkdown::html_document
+---
+
+How can a brain-computer interface (BCI) adapt to signal drift without using
+future samples? Fit `whiten_model()` on a calibration block. For each new
+block, call `predict()` with the current model, save the output, then call
+`whiten_model_update()` for the next block. This order keeps the data used
+for adaptation separate from the data being scored at each step.
+
+## Simulate a shift in one channel
+
+Each row contains one sample from three channels. After calibration, the
+mean of C3 increases by two arbitrary units. We use ZCA with fixed
+shrinkage to isolate the effect of changing the weights of past samples.
+
+```{r signal-drift}
+library(eegwhiten)
+set.seed(902)
+block <- function(n, shift) {
+  x <- matrix(rnorm(n * 3), n, 3)
+  colnames(x) <- c("C3", "Cz", "C4")
+  x[, "C3"] <- x[, "C3"] + shift
+  x
+}
+calibration <- block(128, 0)
+incoming <- replicate(4, block(64, 2), simplify = FALSE)
+initial <- whiten_model(calibration, method = "ZCA", lambda = 0.1)
+```
+
+## Compare cumulative updates and forgetting
+
+`decay = 1` gives every observation the same weight here. With
+`decay = 0.5`, each update halves the weight of every past observation
+before adding the current block. The stored channel mean therefore
+responds more quickly to the shift.
+
+```{r streaming-loop}
+run_stream <- function(model, blocks, decay) {
+  output <- vector("list", length(blocks))
+  center_used <- numeric(length(blocks))
+  for (i in seq_along(blocks)) {
+    x <- blocks[[i]]
+    center_used[i] <- model$center["C3"]
+    output[[i]] <- predict(model, x)
+    model <- whiten_model_update(model, x, decay = decay)
+  }
+  list(output = output, center_used = center_used, final = model)
+}
+
+cumulative <- run_stream(initial, incoming, 1)
+adaptive <- run_stream(initial, incoming, 0.5)
+stopifnot(identical(cumulative$output[[1]], adaptive$output[[1]]),
+          adaptive$final$update_count == length(incoming))
+round(cbind(block = seq_along(incoming),
+            cumulative_C3 = cumulative$center_used,
+            adaptive_C3 = adaptive$center_used), 3)
+```
+
+The first block uses exactly the same calibration mean in both runs.
+The two columns diverge on the second block, when the update from block
+one first affects prediction. The table reports the center used before
+each update, in the original units.
+
+## Check the result against a batch fit
+
+The model keeps weighted sums and cross-products. Updating these moments
+avoids replaying the raw history. Here we keep a copy of the simulated
+data to verify the calculation. After four updates the calibration rows
+have weight `0.5^4`, the first incoming block has weight `0.5^3`, and
+the last block has weight one.
+
+```{r verify-updates}
+history <- c(list(calibration), incoming)
+all_rows <- do.call(rbind, history)
+weights <- rep(0.5^(length(incoming):0), times = vapply(history, nrow, 0L))
+weighted <- whiten_model(all_rows, method = "ZCA", lambda = 0.1,
+                         sample_weight = weights)
+ordinary <- whiten_model(all_rows, method = "ZCA", lambda = 0.1)
+
+difference <- function(a, b) {
+  max(abs(a$center - b$center), abs(a$cov - b$cov), abs(a$W - b$W))
+}
+errors <- c(cumulative = difference(cumulative$final, ordinary),
+            adaptive = difference(adaptive$final, weighted))
+stopifnot(all(errors < 1e-8))
+signif(errors, 3)
+```
+
+The final means, covariances and whitening matrices agree with the
+corresponding batch fits to numerical precision. The earlier predictions
+still reflect only the history available at their respective times.
+
+## Configure a live recording
+
+* **Update cadence.** Forgetting happens once per call. At 256 Hz a block
+  of 64 samples spans 0.25 seconds. A decay of 0.5 halves the weight of
+  past samples every 0.25 seconds in this example. To get a half-life
+  of 20 blocks, use `decay = 0.5^(1/20)`. Supply only new rows if analysis
+  windows overlap.
+* **Shrinkage.** Updates require `cov_estimator = "empirical"`. A numeric
+  `lambda` stays fixed. Automatic OAS for the identity target is recomputed
+  on unweighted cumulative updates. With forgetting or weights, automatic
+  shrinkage retains the previous intensity. Ledoit-Wolf and
+  Schaefer-Strimmer also retain their previous intensity. Inspect
+  `model$lambda_update` after updating. A first transition to
+  `"frozen"` produces a warning.
+* **Decoder compatibility.** Keep the same channel names and units.
+  A PCA model with a variance threshold can change output dimension.
+  Set `n_comp` during fitting if the decoder requires a fixed width.
+  Even at a fixed width, the transform changes. Evaluate the entire
+  decoder in chronological order against a frozen calibration model.
+
+For a study of how nonstationarity affects BCI classification, see
+[Vidaurre et al. (2011)](https://doi.org/10.1109/TBME.2010.2093133).
+Their study adapts a classifier. Here the update acts on the whitening
+transform. See also [preventing data leakage](prevent-data-leakage.html)
+and [PCA sign changes across sessions](pca-signs.html).

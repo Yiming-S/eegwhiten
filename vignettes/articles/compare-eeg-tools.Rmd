@@ -1,0 +1,111 @@
+---
+title: "EEG whitening in R and Python: eegwhiten, whitening, CovTools and pyRiemann"
+description: >-
+  Choose an EEG whitening tool by input shape and output. Compare R and
+  Python interfaces for channel transforms, covariance means, rank reduction
+  and tangent-space features.
+output: rmarkdown::html_document
+---
+
+Do you need a transformed time series, one covariance matrix per trial,
+or one feature vector per trial? The distinction matters when choosing
+software for EEG whitening. In `eegwhiten`, a single fitted R model can
+transform new recordings, match electrodes by name and recover the
+original samples after a full-rank transform. For a trial classifier,
+the package can instead turn a set of covariance matrices into a feature
+table with a shared training reference.
+
+## Choose an interface by the object you need
+
+| Task | Interface | What to keep for the next recording |
+|:-----|:----------|:------------------------------------|
+| Whiten multichannel time series in R | `eegwhiten` fits `whiten_model()` to a matrix or `whiten_model_tensor()` to a trial array. | Save the fitted object with its channel names, center and transform. Apply `predict()` or `predict_tensor()`. |
+| Compute a whitening matrix in R | [whitening](https://cran.r-project.org/web/packages/whitening/whitening.pdf) returns transformed observations from `whiten(X)`, with `center = FALSE` by default. | Save the transform from `whiteningMatrix(cov(train))` and the training means if centering. Keep the variable order fixed. |
+| Estimate or compare covariances in R | [CovTools](https://cran.r-project.org/web/packages/CovTools/CovTools.pdf) offers OAS and Ledoit-Wolf estimation, covariance tests and `CovMean` for a stack of positive-definite matrices. | Save the mean matrix and record its metric. For example, `"AIRM"` selects the affine-invariant Riemannian mean. |
+| Transform trial covariances in Python | pyRiemann's [Covariances](https://pyriemann.readthedocs.io/en/latest/generated/pyriemann.estimation.Covariances.html) estimates a matrix per trial. [Whitening](https://pyriemann.readthedocs.io/en/latest/generated/pyriemann.preprocessing.Whitening.html) transforms matrices and supports dimension reduction. | Reuse the fitted transformer. For vector features, [TangentSpace](https://pyriemann.readthedocs.io/en/latest/generated/pyriemann.tangentspace.TangentSpace.html) stores the reference from fitting. |
+
+The examples below use `eegwhiten` 1.1.0 and base R. The comparison
+describes the linked interfaces, including the manuals for `whitening`
+1.4.0 and `CovTools` 0.5.7. The pyRiemann links point to its development
+documentation. The examples measure neither speed nor decoding accuracy.
+
+## Keep the time axis for a signal model
+
+Simulate eight trials with three named channels and 64 samples per trial.
+Fit ZCA to the pooled samples of the first six trials. Suppose the second
+recording contains the same electrodes in a different order.
+
+```{r named-epochs}
+library(eegwhiten)
+set.seed(96)
+x <- array(rnorm(8 * 3 * 64), c(8, 3, 64),
+           dimnames = list(NULL, c("C3", "Cz", "C4"), NULL))
+x[, "Cz", ] <- x[, "Cz", ] + 0.5 * x[, "C3", ]
+train <- x[1:6, , , drop = FALSE]
+test <- x[7:8, , , drop = FALSE]
+reordered <- test[, c("C4", "C3", "Cz"), , drop = FALSE]
+model <- whiten_model_tensor(train, method = "ZCA", lambda = 0)
+z <- predict_tensor(model, reordered)
+recovered <- unwhiten_tensor(model, z)
+
+stopifnot(max(abs(z - predict_tensor(model, test))) < 1e-10,
+          max(abs(recovered - test)) < 1e-10)
+rbind(input = dim(reordered), whitened = dim(z), recovered = dim(recovered))
+```
+
+The fitted model uses the channel labels to recover training order. The
+inverse returns the two trials in that order. With unnamed data, reorder
+the channels yourself before prediction. If you drop PCA components,
+the inverse can recover only the retained part of the signal.
+
+## Keep one row per trial for a feature model
+
+Start again from the original trials. Estimate one covariance per trial.
+The R function `tangent_space()` saves the training reference as an
+attribute. Pass it to the second call so both sets of features use the
+same coordinates.
+
+```{r trial-feature-table}
+cov_train <- epoch_covariances(train)
+cov_test <- epoch_covariances(test)
+features <- tangent_space(cov_train)
+reference <- attr(features, "reference")
+new_features <- tangent_space(cov_test, ref = reference)
+stopifnot(identical(dim(new_features), c(2L, 6L)),
+          max(abs(untangent_space(new_features)[[1]] - cov_test[[1]])) < 1e-8)
+rbind(training = dim(features), held_out = dim(new_features))
+```
+
+Three channels yield six distinct entries in a symmetric matrix. The
+second workflow therefore gives the classifier six features per trial.
+It discards the time order of samples within each trial.
+
+If average referencing leaves a common null direction, first fit
+`fit_cov_subspace()` on the training covariances. Use `predict()` with
+that basis on both sets before computing the logarithm in the tangent
+map. See [rank-deficient EEG](rank-deficient-eeg.html).
+
+## Check the conventions before exchanging results
+
+**Array axes.** `CovTools` expects an array of dimensions
+`channels × channels × trials` for `CovMean`. The array input to
+`tangent_space()` puts trials first. Convert the list explicitly
+when moving between the two layouts.
+
+```{r stack-axes}
+trials_last <- simplify2array(cov_train)
+trials_first <- aperm(trials_last, c(3, 1, 2))
+stopifnot(max(abs(trials_first[2, , ] - cov_train[[2]])) < 1e-12)
+rbind(trials_last = dim(trials_last), trials_first = dim(trials_first))
+```
+
+**Scaling and feature order.** For centered empirical covariance,
+`epoch_covariances()` divides by the sample count minus one. Its
+`convention = "pyriemann"` option divides by the sample count. For
+`tangent_space()` the same option changes how the upper triangle is
+read, from column order to row order. Check the reference, estimator,
+channel order and scaling before comparing individual entries.
+
+For step-by-step examples see [whitening EEG in R](whiten-eeg-in-r.html),
+[robust covariance estimation](robust-covariance.html) and
+[tangent-space features](eeg-tangent-space.html).

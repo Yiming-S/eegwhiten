@@ -36,42 +36,19 @@ jobs:
           extra-packages: any::pkgdown, local::.
           needs: website
 
+      - name: Run tutorial examples in fresh R sessions
+        run: |
+          for article in vignettes/articles/*.Rmd; do
+            echo "Checking $article"
+            Rscript --vanilla -e 'source(knitr::purl(commandArgs(TRUE)[1], output = tempfile(fileext = ".R"), quiet = TRUE))' "$article"
+          done
+        shell: bash
+
       - name: Build site
         run: |
           pkgdown::check_pkgdown()
           pkgdown::build_site_github_pages(new_process = FALSE, install = FALSE)
-          stopifnot(all(file.exists(c("docs/index.html", "docs/reference/index.html",
-                                      "docs/articles/eegwhiten-intro.html"))))
-
-          # Only the homepage has an index.html alias for the project root.
-          root <- yaml::read_yaml("_pkgdown.yml")$url
-          home <- xml2::read_html("docs/index.html", options = c("RECOVER", "NOERROR", "NOWARNING"))
-          header <- xml2::xml_find_first(home, "//head")
-          xml2::xml_remove(xml2::xml_find_all(header, "link[@rel='canonical']"))
-          xml2::xml_add_child(header, "link", rel = "canonical", href = root)
-          xml2::write_html(home, "docs/index.html", options = character())
-
-          # Check the published metadata after rendering.
-          home <- xml2::read_html("docs/index.html")
-          tag <- xml2::xml_find_all(home, "//head/meta[@name='google-site-verification']/@content")
-          canonical <- xml2::xml_find_all(home, "//head/link[@rel='canonical']/@href")
-          intro <- xml2::read_html("docs/articles/eegwhiten-intro.html")
-          desc <- xml2::xml_find_all(intro, "//head/meta[@name='description']/@content")
-          stopifnot(length(tag) == 1L, nzchar(xml2::xml_text(tag)),
-                    identical(xml2::xml_text(canonical), root),
-                    length(desc) == 1L, nzchar(xml2::xml_text(desc)))
-
-          # Advertise the project root and leave the error page out of search results.
-          path <- "docs/sitemap.xml"
-          sitemap <- xml2::read_xml(path)
-          loc <- xml2::xml_find_all(sitemap, "//*[local-name()='loc']")
-          urls <- xml2::xml_text(loc)
-          xml2::xml_remove(xml2::xml_parent(loc[urls == paste0(root, "404.html")]))
-          xml2::xml_set_text(loc[urls == paste0(root, "index.html")], root)
-          urls <- xml2::xml_text(xml2::xml_find_all(sitemap, "//*[local-name()='loc']"))
-          stopifnot(root %in% urls, all(startsWith(urls, root)), !anyDuplicated(urls),
-                    !paste0(root, "404.html") %in% urls)
-          xml2::write_xml(sitemap, path)
+          source("tools/prepare-docs.R")
         shell: Rscript {0}
 
       - name: Upload built site

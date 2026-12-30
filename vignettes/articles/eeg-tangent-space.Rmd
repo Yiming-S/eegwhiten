@@ -1,0 +1,103 @@
+---
+title: "Riemannian geometry and tangent-space features for EEG in R"
+description: >-
+  Turn EEG trials into tangent-space features with eegwhiten. Reuse the training
+  reference in R, check Riemannian distances and reconstruct trial covariances.
+output: rmarkdown::html_document
+---
+
+How do you turn one covariance matrix per EEG trial into a feature table
+for a classifier? In `eegwhiten`, use `epoch_covariances()` to summarize each
+trial and `tangent_space()` to map these summaries to a common coordinate
+system. Keep the training reference so that a feature has the same meaning
+when the next trial arrives.
+
+## Estimate one covariance per trial
+
+Start with 24 simulated trials, four channels and 128 samples per channel.
+Two channels share a 10 Hz component. The array axes are trial, channel
+and time, in that order. Computing each trial's covariance separately
+allows us to split the resulting list before fitting the reference.
+
+```{r ts-covariances}
+library(eegwhiten)
+set.seed(104)
+channels <- c("C3", "Cz", "C4", "Pz")
+X <- array(rnorm(24 * 4 * 128), c(24, 4, 128),
+           dimnames = list(NULL, channels, NULL))
+phase <- runif(24, 0, 2 * pi)
+signal <- sin(outer(phase, 2 * pi * 10 * (0:127) / 128, "+"))
+X[, "C3", ] <- X[, "C3", ] + signal
+X[, "Cz", ] <- X[, "Cz", ] + 0.6 * signal
+
+covs <- epoch_covariances(X)
+train <- covs[1:18]
+test <- covs[19:24]
+round(train[[1]], 3)
+stopifnot(isTRUE(all.equal(train[[1]], cov(t(X[1, , ])))))
+```
+
+The sample covariance has units of squared signal amplitude. Match the
+units, channel montage and preprocessing across batches. Each covariance
+must be symmetric positive definite for the matrix logarithm. A common
+average reference creates a shared null direction. In that case, first
+[project the covariances to a shared subspace](rank-deficient-eeg.html).
+
+## Set the origin using the training trials
+
+`tangent_space()` estimates an affine-invariant Riemannian mean from
+the training covariances and stores it in the `reference` attribute.
+Supply this matrix as `ref` for every subsequent trial. Omitting `ref`
+on a single new trial centers the map on that trial itself, producing a
+feature vector of zeros up to rounding.
+
+```{r ts-fit}
+V_train <- tangent_space(train, mean_method = "riemann")
+reference <- attr(V_train, "reference")
+V_test <- tangent_space(test, ref = reference)
+rbind(training = dim(V_train), held_out = dim(V_test))
+round(V_test[1, ], 3)
+
+p <- length(channels)
+stopifnot(ncol(V_train) == p * (p + 1) / 2,
+          ncol(V_test) == ncol(V_train),
+          max(abs(tangent_space(test[1], ref = reference) - V_test[1, ])) < 1e-10)
+```
+
+For a trial covariance $C$ and reference $G$, the map takes the matrix
+logarithm of $G^{-1/2} C G^{-1/2}$. A symmetric four-by-four matrix has
+four diagonal entries and six distinct off-diagonal entries. Those ten
+numbers form one row for a classifier. By default R reads the upper
+triangle down columns. Each off-diagonal entry is multiplied by
+$\sqrt{2}$ to account for its mirror image.
+
+## Verify the distances and invert the map
+
+The Euclidean norm of each row equals the affine-invariant Riemannian
+distance from the reference to that trial. Use `riemann_distance()`
+directly when you need the distance between two arbitrary trials. The
+distance between their feature rows is generally an approximation.
+
+```{r ts-distance}
+distance <- vapply(test, function(C) riemann_distance(reference, C), numeric(1))
+row_norm <- sqrt(rowSums(V_test^2))
+round(cbind(distance, row_norm), 5)
+
+restored <- untangent_space(V_test)
+errors <- mapply(function(a, b) max(abs(a - b)), restored, test)
+c(max_distance_error = max(abs(distance - row_norm)),
+  max_covariance_error = max(errors))
+stopifnot(max(abs(distance - row_norm)) < 1e-10, max(errors) < 1e-10)
+```
+
+The inverse recovers the covariance matrices. Time order was lost when
+computing covariances. Save the reference and feature ordering separately
+when exporting a table to CSV, which drops the R attributes used by
+`untangent_space()`.
+
+[Barachant et al. (2012)](https://doi.org/10.1109/TBME.2011.2172210)
+describe tangent-space classification for motor imagery. For a classifier
+using channel variances instead, see
+[Euclidean alignment across sessions](euclidean-alignment.html). The
+[covariance geometry notes](https://yimings.com.cn/covariance-features-and-tangent-space-mapping/)
+explain how the choice of reference changes the coordinates.

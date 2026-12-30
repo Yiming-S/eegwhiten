@@ -8,6 +8,7 @@
 ^_pkgdown\.yml$
 ^docs$
 ^pkgdown$
+^vignettes/articles$
 ^cran-comments\.md$
 ^CONTRIBUTING\.md$
 ^CODE_OF_CONDUCT\.md$
