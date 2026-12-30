@@ -2,6 +2,9 @@ url: https://yiming-s.github.io/eegwhiten/
 
 template:
   bootstrap: 5
+  includes:
+    in_header: |
+      <meta name="google-site-verification" content="LOZmrOL87O5t42uJiafw02pGXOxOWWFcYXLtEHccafU" />
 
 authors:
   Yiming Shen:
