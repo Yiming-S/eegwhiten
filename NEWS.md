@@ -1,4 +1,4 @@
-# Unreleased
+# eegwhiten (development version)
 
 * `diagnose_whitening()` separates fitted, training and observed covariance
   diagnostics. `diagnose_components()` compares PCA axes and subspaces.
