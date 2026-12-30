@@ -39,9 +39,22 @@ Riemannian tangent-space features.
   trial covariance matrices. To [align each session separately](#cross-session-recentering-per-domain-alignment),
   use `recenter()` on each session.
 
-To compare domain adaptation methods on EEG feature matrices, see
-[DA4BCI for R](https://yiming-s.github.io/DA4BCI/) and
-[DA4BCI for Python](https://yiming-s.github.io/DA4BCI-Python/).
+## From EEG trials to cross-session classification
+
+Have one covariance matrix per trial? Use the
+[tangent-space tutorial](https://yiming-s.github.io/eegwhiten/articles/eeg-tangent-space.html)
+to choose a training reference, map new trials and reconstruct their
+covariances. To compare tangent-space features with common spatial patterns
+(CSP) or band power on the same EEG trials, use
+[BCIFeatR](https://yiming-s.github.io/BCIFeatR/).
+
+Once you have a feature table for each session, keep the columns in the
+same order. [DA4BCI for R](https://yiming-s.github.io/DA4BCI/) and
+[DA4BCI for Python](https://yiming-s.github.io/DA4BCI-Python/) let you
+measure the shift between sessions and compare alignment methods.
+
+[Follow the cross-session classification tutorial in R](https://yimings.com.cn/eeg-cross-session-classification-in-r/)
+to see where optional whitening fits into the analysis.
 
 ## EEG tutorials in R
 
